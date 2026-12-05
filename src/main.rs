@@ -7,6 +7,7 @@ use axum::{
 };
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
 use std::env;
 use tower_http::{cors::CorsLayer, services::ServeDir};
@@ -15,6 +16,20 @@ use uuid::Uuid;
 #[derive(Clone)]
 struct AppState {
     pool: PgPool,
+}
+
+#[derive(Serialize)]
+struct StateRes {
+    ok: bool,
+    rev: i64,
+    db: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct SaveStateReq {
+    base_rev: i64,
+    force: Option<bool>,
+    db: Value,
 }
 
 #[derive(Serialize, FromRow)]
@@ -159,6 +174,7 @@ async fn main() {
 
     let api = Router::new()
         .route("/health", get(health))
+        .route("/state", get(get_wms_state).post(save_wms_state))
         .route("/login", post(login))
         .route("/skus", get(list_skus).post(upsert_sku))
         .route("/skus/:code", delete(delete_sku))
@@ -189,6 +205,12 @@ async fn main() {
 
 async fn init_db(pool: &PgPool) {
     let schema = r#"
+        CREATE TABLE IF NOT EXISTS wms_state (
+            id INTEGER PRIMARY KEY,
+            rev BIGINT NOT NULL DEFAULT 0,
+            db_json TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
         CREATE TABLE IF NOT EXISTS users (
             id BIGSERIAL PRIMARY KEY,
             name TEXT NOT NULL,
@@ -242,22 +264,21 @@ async fn init_db(pool: &PgPool) {
         .await
         .expect("Gagal inisialisasi skema PostgreSQL");
 
-    // Seed 14 Master SKUs (idempotent, aman dijalankan ulang)
     let seed_skus = [
-        ("PBA0001", "Produk Balian 0001 - Cold", "PALLET", 40_i64),
-        ("PBA0002", "Produk Balian 0002 - Cold", "PALLET", 40_i64),
-        ("PBA0003", "Produk Balian 0003 - Dry", "CRT", 50_i64),
-        ("PBA0004", "Produk Balian 0004 - Dry", "KTN", 60_i64),
-        ("PBA0005", "Produk Balian 0005 - Cold", "PALLET", 40_i64),
-        ("PBA0006", "Produk Balian 0006 - Cold", "CRT", 48_i64),
-        ("PBA0007", "Produk Balian 0007 - Dry", "KTN", 60_i64),
-        ("PBA0008", "Produk Balian 0008 - Dry", "CRT", 45_i64),
-        ("PBA0009", "Produk Balian 0009 - Cold", "PALLET", 36_i64),
-        ("PBA0248", "Produk Balian 0248 - Kasir Ready", "PCS", 100_i64),
-        ("PBA0249", "Produk Balian 0249 - Kasir Ready", "PCS", 100_i64),
-        ("PBA0250", "Produk Balian 0250 - Kasir Ready", "PCS", 80_i64),
-        ("PBA0251", "Produk Balian 0251 - Dry Retail", "PCS", 120_i64),
-        ("PBA0252", "Produk Balian 0252 - Cold Retail", "PCS", 90_i64),
+        ("PBA0001", "BALIAN Glass Still (330 ml x 12)", "KTN", 40_i64),
+        ("PBA0002", "BALIAN Glass Sparkling (330 ml x 12)", "KTN", 40_i64),
+        ("PBA0003", "BALIAN Glass Sparkling (750 ml x 6)", "KTN", 50_i64),
+        ("PBA0004", "BALIAN Glass Still (750 ml x 6)", "KTN", 60_i64),
+        ("PBA0005", "BALIAN Crate Still 330 ml (Deposit)", "PCS", 40_i64),
+        ("PBA0006", "BALIAN Crate Sparkling 330 ml (Deposit)", "PCS", 48_i64),
+        ("PBA0007", "BALIAN Crate Still 750 ml (Deposit)", "PCS", 60_i64),
+        ("PBA0008", "BALIAN Crate Sparkling 750 ml (Deposit)", "PCS", 45_i64),
+        ("PBA0009", "BALIAN Return Bottle Glass 330 ml (Deposit)", "PCS", 36_i64),
+        ("PBA0248", "BALIAN Glass Still (330 ml x 20)", "CRT", 100_i64),
+        ("PBA0249", "BALIAN Glass Sparkling (330 ml x 20)", "CRT", 100_i64),
+        ("PBA0250", "BALIAN Glass Still (750 ml x 12)", "CRT", 80_i64),
+        ("PBA0251", "BALIAN Glass Sparkling (750 ml x 12)", "CRT", 120_i64),
+        ("PBA0252", "BALIAN Return Bottle Glass 750 ml (Deposit)", "PCS", 90_i64),
     ];
     for (code, name, unit, cap) in seed_skus {
         let _ = sqlx::query(
@@ -271,21 +292,15 @@ async fn init_db(pool: &PgPool) {
         .await;
     }
 
-    // Seed Double-Deep Bins (CS1, CS2, DR1, DR2; -A Depan, -B Belakang)
     let seed_bins = [
-        ("CS1-01-L01-A", "CS1", "A"),
-        ("CS1-01-L01-B", "CS1", "B"),
-        ("CS1-02-L01-A", "CS1", "A"),
-        ("CS1-02-L01-B", "CS1", "B"),
-        ("CS2-01-L01-A", "CS2", "A"),
-        ("CS2-01-L01-B", "CS2", "B"),
-        ("CS2-02-L01-A", "CS2", "A"),
-        ("DR1-01-L01-A", "DR1", "A"),
-        ("DR1-01-L01-B", "DR1", "B"),
-        ("DR1-02-L01-A", "DR1", "A"),
-        ("DR1-02-L01-B", "DR1", "B"),
-        ("DR2-03-L02-A", "DR2", "A"),
-        ("DR2-03-L02-B", "DR2", "B"),
+        ("CS1-04-R01-L01-A", "CS1", "A"),
+        ("CS1-04-R01-L01-B", "CS1", "B"),
+        ("CS1-04-R02-L01-A", "CS1", "A"),
+        ("CS1-04-R02-L01-B", "CS1", "B"),
+        ("CS2-05-R01-L02-A", "CS2", "A"),
+        ("CS2-05-R01-L02-B", "CS2", "B"),
+        ("DRY1-01-R01-L01-A", "DRY1", "A"),
+        ("DRY1-01-R01-L01-B", "DRY1", "B"),
     ];
     for (code, zone, depth) in seed_bins {
         let _ = sqlx::query(
@@ -298,14 +313,12 @@ async fn init_db(pool: &PgPool) {
         .await;
     }
 
-    // Seed default users hanya jika tabel users masih kosong
     let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
         .fetch_one(pool)
         .await
         .unwrap_or((0,));
 
     if count.0 == 0 {
-        let now = Utc::now().to_rfc3339();
         let _ = sqlx::query(
             "INSERT INTO users (name, pin, role, permissions) VALUES \
             ('Admin Gudang', '1234', 'ADMIN', 'stok,inbound,picking,outbound,kasir,master,admin'), \
@@ -315,31 +328,130 @@ async fn init_db(pool: &PgPool) {
         )
         .execute(pool)
         .await;
-
-        let _ = sqlx::query(
-            "INSERT INTO rack_stock (bin_code, sku_code, unit, qty, updated_at) VALUES \
-            ('CS1-01-L01-A', 'PBA0001', 'PALLET', 2, $1), \
-            ('DR1-01-L01-A', 'PBA0003', 'CRT', 25, $1) \
-            ON CONFLICT (bin_code, sku_code, unit) DO NOTHING",
-        )
-        .bind(&now)
-        .execute(pool)
-        .await;
-
-        let _ = sqlx::query(
-            "INSERT INTO kasir_stock (sku_code, unit, qty, updated_at) VALUES ('PBA0248', 'PCS', 30, $1) ON CONFLICT (sku_code) DO NOTHING",
-        )
-        .bind(&now)
-        .execute(pool)
-        .await;
-    } else {
-        // Pastikan ADMIN lama punya izin master & admin
-        let _ = sqlx::query(
-            "UPDATE users SET permissions = 'stok,inbound,picking,outbound,kasir,master,admin' WHERE role = 'ADMIN' AND permissions NOT LIKE '%master%'",
-        )
-        .execute(pool)
-        .await;
     }
+}
+
+async fn get_wms_state(State(state): State<AppState>) -> Json<StateRes> {
+    let row: Option<(i64, String)> =
+        sqlx::query_as("SELECT rev, db_json FROM wms_state WHERE id = 1")
+            .fetch_optional(&state.pool)
+            .await
+            .unwrap_or(None);
+
+    match row {
+        Some((rev, raw)) => {
+            let db: Option<Value> = serde_json::from_str(&raw).ok();
+            Json(StateRes { ok: true, rev, db })
+        }
+        None => Json(StateRes {
+            ok: true,
+            rev: 0,
+            db: None,
+        }),
+    }
+}
+
+async fn save_wms_state(
+    State(state): State<AppState>,
+    Json(req): Json<SaveStateReq>,
+) -> Result<Json<StateRes>, (StatusCode, Json<ApiMsg>)> {
+    let db_str = serde_json::to_string(&req.db).map_err(|e| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(ApiMsg {
+                ok: false,
+                message: e.to_string(),
+            }),
+        )
+    })?;
+    let now = Utc::now().to_rfc3339();
+
+    let mut tx = state.pool.begin().await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiMsg {
+                ok: false,
+                message: e.to_string(),
+            }),
+        )
+    })?;
+
+    let existing: Option<(i64,)> = sqlx::query_as("SELECT rev FROM wms_state WHERE id = 1 FOR UPDATE")
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(ApiMsg {
+                    ok: false,
+                    message: e.to_string(),
+                }),
+            )
+        })?;
+
+    let new_rev = match existing {
+        None => {
+            sqlx::query("INSERT INTO wms_state (id, rev, db_json, updated_at) VALUES (1, 1, $1, $2)")
+                .bind(&db_str)
+                .bind(&now)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(ApiMsg {
+                            ok: false,
+                            message: e.to_string(),
+                        }),
+                    )
+                })?;
+            1
+        }
+        Some((cur_rev,)) => {
+            if !req.force.unwrap_or(false) && req.base_rev != cur_rev {
+                return Err((
+                    StatusCode::CONFLICT,
+                    Json(ApiMsg {
+                        ok: false,
+                        message: "CONFLICT".to_string(),
+                    }),
+                ));
+            }
+            let next_rev = cur_rev + 1;
+            sqlx::query("UPDATE wms_state SET rev = $1, db_json = $2, updated_at = $3 WHERE id = 1")
+                .bind(next_rev)
+                .bind(&db_str)
+                .bind(&now)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| {
+                    (
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        Json(ApiMsg {
+                            ok: false,
+                            message: e.to_string(),
+                        }),
+                    )
+                })?;
+            next_rev
+        }
+    };
+
+    tx.commit().await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiMsg {
+                ok: false,
+                message: e.to_string(),
+            }),
+        )
+    })?;
+
+    Ok(Json(StateRes {
+        ok: true,
+        rev: new_rev,
+        db: None,
+    }))
 }
 
 async fn health() -> Json<ApiMsg> {
@@ -610,15 +722,7 @@ async fn create_batch_tx(
             .bind(&now)
             .execute(&mut *db_tx)
             .await
-            .map_err(|e| {
-                (
-                    StatusCode::BAD_REQUEST,
-                    Json(ApiMsg {
-                        ok: false,
-                        message: e.to_string(),
-                    }),
-                )
-            })?;
+            .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
         } else {
             let current: Option<(i64,)> = sqlx::query_as(
                 "SELECT qty FROM rack_stock WHERE bin_code = $1 AND sku_code = $2 AND unit = $3",
@@ -778,15 +882,7 @@ async fn create_kasir_sale(
             .bind(&item.sku_code)
             .execute(&mut *db_tx)
             .await
-            .map_err(|e| {
-                (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(ApiMsg {
-                        ok: false,
-                        message: e.to_string(),
-                    }),
-                )
-            })?;
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
         sqlx::query(
             "INSERT INTO transactions (tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at) VALUES ($1, 'KASIR_SALE', 'POS', $2, 'KASIR', $3, $4, $5, $6, $7)",
@@ -839,15 +935,7 @@ async fn create_user(
         .bind(req.permissions.trim())
         .execute(&state.pool)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(ApiMsg {
-                    ok: false,
-                    message: e.to_string(),
-                }),
-            )
-        })?;
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
     Ok(Json(ApiMsg {
         ok: true,
@@ -868,15 +956,7 @@ async fn update_user(
         .bind(id)
         .execute(&state.pool)
         .await
-        .map_err(|e| {
-            (
-                StatusCode::BAD_REQUEST,
-                Json(ApiMsg {
-                    ok: false,
-                    message: e.to_string(),
-                }),
-            )
-        })?;
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
     Ok(Json(ApiMsg {
         ok: true,
