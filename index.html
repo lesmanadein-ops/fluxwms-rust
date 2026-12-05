@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>FluxWMS Rust</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-active: #273549;
+      --accent: #38bdf8;
+      --accent-dark: #0284c7;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 76px;
+    }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      background: #0b1120;
+      border-bottom: 1px solid var(--border);
+      padding: 12px 16px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    header h1 { margin: 0; font-size: 17px; font-weight: 700; color: var(--accent); }
+    .user-badge { font-size: 12px; color: var(--muted); }
+    main { padding: 12px; max-width: 600px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 10px;
+    }
+    .card.selectable { cursor: pointer; transition: border-color .15s; }
+    .card.selected { border: 2px solid var(--accent); background: var(--card-active); }
+    .row-between { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .sku-code { font-weight: 700; color: var(--accent); font-size: 14px; }
+    .sku-name { font-size: 14px; font-weight: 600; margin-top: 3px; line-height: 1.35; }
+    .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .pill {
+      display: inline-block; padding: 3px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; background: #0f172a; border: 1px solid var(--border);
+    }
+    .pill.ok { color: var(--ok); border-color: var(--ok); }
+    .pill.warn { color: var(--warn); border-color: var(--warn); }
+    input, textarea {
+      width: 100%; padding: 12px; border-radius: 10px;
+      border: 1px solid var(--border); background: #0f172a; color: var(--text);
+      font-size: 15px; margin-bottom: 10px;
+    }
+    button {
+      width: 100%; padding: 13px; border-radius: 10px; border: none;
+      background: var(--accent-dark); color: #fff; font-size: 15px; font-weight: 700;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; }
+    button.ok { background: #16a34a; }
+    .unit-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+    .unit-btn {
+      padding: 10px 4px; background: #0f172a; border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; font-size: 13px; font-weight: 700;
+    }
+    .unit-btn.active { border-color: var(--accent); background: var(--accent-dark); }
+    .scroll-list { max-height: 210px; overflow-y: auto; margin-bottom: 10px; }
+    nav.bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+      background: #0b1120; border-top: 1px solid var(--border);
+      display: flex; overflow-x: auto;
+    }
+    nav.bottom-nav button {
+      flex: 1; min-width: 68px; border-radius: 0; background: transparent;
+      color: var(--muted); font-size: 12px; padding: 12px 6px;
+    }
+    nav.bottom-nav button.active { color: var(--accent); border-top: 2px solid var(--accent); }
+    .toast {
+      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      background: #1e293b; border: 1px solid var(--accent); color: #fff;
+      padding: 10px 16px; border-radius: 10px; font-size: 13px; z-index: 50; display: none;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>FluxWMS Rust</h1>
+    <div class="user-badge" id="userBadge">Belum Login</div>
+  </header>
+
+  <div class="toast" id="toast"></div>
+
+  <main>
+    <!-- LOGIN -->
+    <section id="loginView" class="card">
+      <h2 style="margin-top:0;font-size:16px;">Masuk dengan PIN</h2>
+      <input type="password" inputmode="numeric" id="pinInput" placeholder="Masukkan PIN (contoh: 1234)" />
+      <button onclick="doLogin()">Masuk</button>
+      <p class="meta" style="margin-top:10px;">Default: Admin (1234), Gudang (1111), Kasir (2222)</p>
+    </section>
+
+    <!-- STOK -->
+    <section id="tab-stok" class="hidden">
+      <input type="search" id="stockSearch" placeholder="Cari SKU, nama barang, atau bin (mis. CS1)..." oninput="loadStock()" />
+      <div id="stockList"></div>
+    </section>
+
+    <!-- INBOUND / OUTBOUND -->
+    <section id="tab-tx" class="hidden">
+      <div class="card">
+        <div class="unit-grid" style="grid-template-columns: repeat(3, 1fr);">
+          <button class="unit-btn active" onclick="setTxType('INBOUND', this)">Inbound</button>
+          <button class="unit-btn" onclick="setTxType('PICKING', this)">Picking</button>
+          <button class="unit-btn" onclick="setTxType('KASIR_TRANSFER', this)">Ke Kasir</button>
+        </div>
+        <input type="text" id="refDoc" placeholder="No. Surat Jalan / PO (mis. SJ-001)" />
+        <input type="search" id="txSkuSearch" placeholder="Cari SKU..." oninput="renderTxSkuCards()" />
+        <div class="scroll-list" id="txSkuCards"></div>
+
+        <input type="search" id="txBinSearch" placeholder="Cari Bin (mis. CS1-01-L01-A)..." oninput="renderTxBinCards()" />
+        <div class="scroll-list" id="txBinCards"></div>
+
+        <div class="unit-grid">
+          <button class="unit-btn active" onclick="setUnit('PALLET', this)">PALLET</button>
+          <button class="unit-btn" onclick="setUnit('CRT', this)">CRT</button>
+          <button class="unit-btn" onclick="setUnit('KTN', this)">KTN</button>
+          <button class="unit-btn" onclick="setUnit('PCS', this)">PCS</button>
+        </div>
+
+        <input type="number" id="txQty" placeholder="Jumlah" min="1" />
+        <button class="ok" onclick="submitTx()">Simpan Transaksi</button>
+      </div>
+    </section>
+
+    <!-- KASIR -->
+    <section id="tab-kasir" class="hidden">
+      <div class="card">
+        <h3 style="margin:0 0 8px 0;font-size:15px;">Stok Kasir (Terpisah dari Rak Gudang)</h3>
+        <div id="kasirList"></div>
+      </div>
+      <div class="card" id="kasirCartCard">
+        <div class="meta" id="kasirSelectedLabel">Tap kartu produk di atas untuk dijual</div>
+        <input type="number" id="kasirQty" placeholder="Qty Jual" min="1" style="margin-top:8px;" />
+        <button class="ok" onclick="submitKasirSale()">Proses Penjualan Kasir</button>
+      </div>
+    </section>
+
+    <!-- RIWAYAT -->
+    <section id="tab-log" class="hidden">
+      <div id="logList"></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav hidden" id="bottomNav">
+    <button class="active" onclick="switchTab('stok', this)">Stok</button>
+    <button onclick="switchTab('tx', this)">Transaksi</button>
+    <button onclick="switchTab('kasir', this)">Kasir</button>
+    <button onclick="switchTab('log', this)">Riwayat</button>
+  </nav>
+
+  <script>
+    let currentUser = null;
+    let skus = [];
+    let bins = [];
+    let selectedSku = "";
+    let selectedBin = "";
+    let selectedUnit = "PALLET";
+    let txType = "INBOUND";
+    let kasirSelectedSku = "";
+    let kasirSelectedUnit = "PCS";
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      setTimeout(() => t.style.display = "none", 2600);
+    }
+
+    async function doLogin() {
+      const pin = document.getElementById("pinInput").value.trim();
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pin })
+      });
+      const data = await res.json();
+      if (!res.ok) return showToast(data.message || "PIN salah");
+      currentUser = data;
+      document.getElementById("userBadge").textContent = `${data.name} (${data.role})`;
+      document.getElementById("loginView").classList.add("hidden");
+      document.getElementById("bottomNav").classList.remove("hidden");
+      await loadMaster();
+      switchTab("stok", document.querySelector("#bottomNav button"));
+    }
+
+    async function loadMaster() {
+      skus = await (await fetch("/api/skus")).json();
+      bins = await (await fetch("/api/bins")).json();
+      renderTxSkuCards();
+      renderTxBinCards();
+    }
+
+    function switchTab(name, btn) {
+      ["stok", "tx", "kasir", "log"].forEach(t => document.getElementById(`tab-${t}`).classList.add("hidden"));
+      document.getElementById(`tab-${name}`).classList.remove("hidden");
+      document.querySelectorAll("#bottomNav button").forEach(b => b.classList.remove("active"));
+      if (btn) btn.classList.add("active");
+      if (name === "stok") loadStock();
+      if (name === "kasir") loadKasirStock();
+      if (name === "log") loadLogs();
+    }
+
+    async function loadStock() {
+      const q = document.getElementById("stockSearch").value.trim();
+      const rows = await (await fetch(`/api/stock?q=${encodeURIComponent(q)}`)).json();
+      const el = document.getElementById("stockList");
+      if (!rows.length) { el.innerHTML = `<div class="card meta">Tidak ada stok ditemukan.</div>`; return; }
+      el.innerHTML = rows.map(r => `
+        <div class="card">
+          <div class="row-between">
+            <span class="sku-code">${r.sku_code}</span>
+            <span class="pill ok">${r.qty} ${r.unit}</span>
+          </div>
+          <div class="sku-name">${r.sku_name}</div>
+          <div class="meta">Bin: <b>${r.bin_code}</b> • Zona ${r.zone} • Posisi ${r.rack_depth === 'A' ? 'Depan (-A)' : 'Belakang (-B)'}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderTxSkuCards() {
+      const q = document.getElementById("txSkuSearch").value.toLowerCase();
+      const filtered = skus.filter(s => s.code.toLowerCase().includes(q) || s.name.toLowerCase().includes(q));
+      document.getElementById("txSkuCards").innerHTML = filtered.map(s => `
+        <div class="card selectable ${selectedSku === s.code ? 'selected' : ''}" onclick="selectedSku='${s.code}';renderTxSkuCards();">
+          <div class="row-between"><span class="sku-code">${s.code}</span><span class="pill">Cap: ${s.pallet_cap}/${s.default_unit}</span></div>
+          <div class="sku-name">${s.name}</div>
+        </div>
+      `).join("");
+    }
+
+    function renderTxBinCards() {
+      const q = document.getElementById("txBinSearch").value.toLowerCase();
+      const filtered = bins.filter(b => b.code.toLowerCase().includes(q) || b.zone.toLowerCase().includes(q));
+      document.getElementById("txBinCards").innerHTML = filtered.map(b => `
+        <div class="card selectable ${selectedBin === b.code ? 'selected' : ''}" onclick="selectedBin='${b.code}';renderTxBinCards();">
+          <div class="row-between"><span class="sku-code">${b.code}</span><span class="pill">${b.zone} (${b.rack_depth})</span></div>
+        </div>
+      `).join("");
+    }
+
+    function setTxType(t, btn) {
+      txType = t;
+      btn.parentElement.querySelectorAll("button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    function setUnit(u, btn) {
+      selectedUnit = u;
+      btn.parentElement.querySelectorAll("button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    async function submitTx() {
+      const qty = parseInt(document.getElementById("txQty").value, 10);
+      const ref_doc = document.getElementById("refDoc").value.trim() || "MANUAL";
+      if (!selectedSku || !selectedBin || !qty || qty <= 0) return showToast("Pilih SKU, Bin, dan Qty valid");
+      const res = await fetch("/api/transactions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tx_id: crypto.randomUUID(),
+          tx_type: txType,
+          ref_doc,
+          user_name: currentUser.name,
+          items: [{ sku_code: selectedSku, bin_code: selectedBin, unit: selectedUnit, qty }]
+        })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      if (res.ok) document.getElementById("txQty").value = "";
+    }
+
+    async function loadKasirStock() {
+      const rows = await (await fetch("/api/kasir/stock")).json();
+      const el = document.getElementById("kasirList");
+      if (!rows.length) { el.innerHTML = `<div class="meta">Stok Kasir kosong. Lakukan transfer dari menu Transaksi → Ke Kasir.</div>`; return; }
+      el.innerHTML = rows.map(r => `
+        <div class="card selectable ${kasirSelectedSku === r.sku_code ? 'selected' : ''}" onclick="kasirSelectedSku='${r.sku_code}';kasirSelectedUnit='${r.unit}';document.getElementById('kasirSelectedLabel').textContent='Dipilih: ${r.sku_code} (${r.unit})';loadKasirStock();">
+          <div class="row-between"><span class="sku-code">${r.sku_code}</span><span class="pill ok">${r.qty} ${r.unit}</span></div>
+          <div class="sku-name">${r.sku_name}</div>
+        </div>
+      `).join("");
+    }
+
+    async function submitKasirSale() {
+      const qty = parseInt(document.getElementById("kasirQty").value, 10);
+      if (!kasirSelectedSku || !qty || qty <= 0) return showToast("Pilih produk Kasir & Qty valid");
+      const res = await fetch("/api/kasir/sale", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tx_id: crypto.randomUUID(),
+          user_name: currentUser.name,
+          items: [{ sku_code: kasirSelectedSku, unit: kasirSelectedUnit, qty }]
+        })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      if (res.ok) {
+        document.getElementById("kasirQty").value = "";
+        loadKasirStock();
+      }
+    }
+
+    async function loadLogs() {
+      const rows = await (await fetch("/api/transactions")).json();
+      document.getElementById("logList").innerHTML = rows.map(r => `
+        <div class="card">
+          <div class="row-between"><span class="sku-code">${r.tx_type}</span><span class="pill warn">${r.qty} ${r.unit}</span></div>
+          <div class="sku-name">${r.sku_code} • ${r.bin_code || 'KASIR'}</div>
+          <div class="meta">Ref: ${r.ref_doc} • Oleh: ${r.user_name}</div>
+        </div>
+      `).join("");
+    }
+  </script>
+</body>
+</html>
