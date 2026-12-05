@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="id">
 <head>
@@ -24,18 +25,24 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
-      padding-bottom: 76px;
+      padding-bottom: 78px;
     }
     header {
       position: sticky; top: 0; z-index: 20;
       background: #0b1120;
       border-bottom: 1px solid var(--border);
-      padding: 12px 16px;
-      display: flex; justify-content: space-between; align-items: center;
+      padding: 10px 14px;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
     }
-    header h1 { margin: 0; font-size: 17px; font-weight: 700; color: var(--accent); }
+    header h1 { margin: 0; font-size: 16px; font-weight: 700; color: var(--accent); }
+    .header-right { display: flex; align-items: center; gap: 8px; }
     .user-badge { font-size: 12px; color: var(--muted); }
-    main { padding: 12px; max-width: 600px; margin: 0 auto; }
+    .btn-mini {
+      width: auto; padding: 6px 10px; font-size: 11px; border-radius: 8px;
+      background: #334155; color: #fff; border: none; font-weight: 700;
+    }
+    .btn-mini.danger { background: #991b1b; }
+    main { padding: 12px; max-width: 620px; margin: 0 auto; }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -48,46 +55,57 @@
     .row-between { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .sku-code { font-weight: 700; color: var(--accent); font-size: 14px; }
     .sku-name { font-size: 14px; font-weight: 600; margin-top: 3px; line-height: 1.35; }
-    .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .meta { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.35; }
     .pill {
       display: inline-block; padding: 3px 8px; border-radius: 999px;
       font-size: 11px; font-weight: 700; background: #0f172a; border: 1px solid var(--border);
     }
     .pill.ok { color: var(--ok); border-color: var(--ok); }
     .pill.warn { color: var(--warn); border-color: var(--warn); }
+    .pill.err { color: var(--err); border-color: var(--err); }
     input, textarea {
-      width: 100%; padding: 12px; border-radius: 10px;
+      width: 100%; padding: 11px 12px; border-radius: 10px;
       border: 1px solid var(--border); background: #0f172a; color: var(--text);
-      font-size: 15px; margin-bottom: 10px;
+      font-size: 14px; margin-bottom: 8px;
     }
     button {
-      width: 100%; padding: 13px; border-radius: 10px; border: none;
-      background: var(--accent-dark); color: #fff; font-size: 15px; font-weight: 700;
+      width: 100%; padding: 12px; border-radius: 10px; border: none;
+      background: var(--accent-dark); color: #fff; font-size: 14px; font-weight: 700;
       cursor: pointer;
     }
     button.secondary { background: #334155; }
     button.ok { background: #16a34a; }
-    .unit-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+    button.warn { background: #b45309; }
+    .unit-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 8px; }
     .unit-btn {
-      padding: 10px 4px; background: #0f172a; border: 1px solid var(--border);
-      color: var(--text); border-radius: 8px; font-size: 13px; font-weight: 700;
+      padding: 9px 4px; background: #0f172a; border: 1px solid var(--border);
+      color: var(--text); border-radius: 8px; font-size: 12px; font-weight: 700;
     }
     .unit-btn.active { border-color: var(--accent); background: var(--accent-dark); }
-    .scroll-list { max-height: 210px; overflow-y: auto; margin-bottom: 10px; }
+    .scroll-list { max-height: 195px; overflow-y: auto; margin-bottom: 8px; }
+    .perm-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .perm-chip {
+      padding: 7px 10px; border-radius: 999px; font-size: 12px; font-weight: 700;
+      background: #0f172a; border: 1px solid var(--border); color: var(--muted); cursor: pointer;
+    }
+    .perm-chip.active { background: var(--accent-dark); border-color: var(--accent); color: #fff; }
     nav.bottom-nav {
       position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
       background: #0b1120; border-top: 1px solid var(--border);
       display: flex; overflow-x: auto;
     }
     nav.bottom-nav button {
-      flex: 1; min-width: 68px; border-radius: 0; background: transparent;
-      color: var(--muted); font-size: 12px; padding: 12px 6px;
+      flex: 1; min-width: 62px; border-radius: 0; background: transparent;
+      color: var(--muted); font-size: 11px; padding: 12px 4px;
     }
     nav.bottom-nav button.active { color: var(--accent); border-top: 2px solid var(--accent); }
     .toast {
-      position: fixed; top: 64px; left: 50%; transform: translateX(-50%);
+      position: fixed; top: 58px; left: 50%; transform: translateX(-50%);
       background: #1e293b; border: 1px solid var(--accent); color: #fff;
       padding: 10px 16px; border-radius: 10px; font-size: 13px; z-index: 50; display: none;
+      max-width: 90%; text-align: center;
     }
     .hidden { display: none !important; }
   </style>
@@ -95,7 +113,10 @@
 <body>
   <header>
     <h1>FluxWMS Rust</h1>
-    <div class="user-badge" id="userBadge">Belum Login</div>
+    <div class="header-right">
+      <div class="user-badge" id="userBadge">Belum Login</div>
+      <button class="btn-mini hidden" id="logoutBtn" onclick="doLogout()">Keluar</button>
+    </div>
   </header>
 
   <div class="toast" id="toast"></div>
@@ -111,19 +132,30 @@
 
     <!-- STOK -->
     <section id="tab-stok" class="hidden">
-      <input type="search" id="stockSearch" placeholder="Cari SKU, nama barang, atau bin (mis. CS1)..." oninput="loadStock()" />
+      <div class="row-between" style="margin-bottom:8px;align-items:center;">
+        <span class="meta" id="stockSummary" style="margin:0;">Memuat ringkasan...</span>
+        <button class="btn-mini" onclick="window.open('/api/export/stock.csv','_blank')">Ekspor CSV</button>
+      </div>
+      <input type="search" id="stockSearch" placeholder="Cari SKU, nama barang, zona (CS1/DR1), atau bin..." oninput="loadStock()" />
       <div id="stockList"></div>
     </section>
 
-    <!-- INBOUND / OUTBOUND -->
+    <!-- TRANSAKSI (MULTI-SKU & AUTO-PALLETIZATION) -->
     <section id="tab-tx" class="hidden">
       <div class="card">
-        <div class="unit-grid" style="grid-template-columns: repeat(3, 1fr);">
+        <div class="meta" style="margin:0 0 6px 0;">Pilih Jenis Transaksi:</div>
+        <div class="grid-3">
           <button class="unit-btn active" onclick="setTxType('INBOUND', this)">Inbound</button>
           <button class="unit-btn" onclick="setTxType('PICKING', this)">Picking</button>
           <button class="unit-btn" onclick="setTxType('KASIR_TRANSFER', this)">Ke Kasir</button>
+          <button class="unit-btn" onclick="setTxType('OUTBOUND_INTERNAL', this)">Out Internal</button>
+          <button class="unit-btn" onclick="setTxType('OUTBOUND_B2B', this)">Out B2B</button>
+          <button class="unit-btn" onclick="setTxType('OUTBOUND_B2C', this)">Out B2C</button>
         </div>
+
         <input type="text" id="refDoc" placeholder="No. Surat Jalan / PO (mis. SJ-001)" />
+        <input type="text" id="txNote" placeholder="Catatan opsional..." />
+
         <input type="search" id="txSkuSearch" placeholder="Cari SKU..." oninput="renderTxSkuCards()" />
         <div class="scroll-list" id="txSkuCards"></div>
 
@@ -138,7 +170,19 @@
         </div>
 
         <input type="number" id="txQty" placeholder="Jumlah" min="1" />
-        <button class="ok" onclick="submitTx()">Simpan Transaksi</button>
+        <div class="grid-2">
+          <button class="secondary" onclick="addToTxCart(false)">+ Tambah ke SJ</button>
+          <button class="warn" onclick="addToTxCart(true)">Pecah Pallet</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="row-between" style="margin-bottom:8px;">
+          <strong style="font-size:14px;">Daftar Item Surat Jalan (<span id="txCartCount">0</span>)</strong>
+          <button class="btn-mini danger" onclick="txCart=[];renderTxCart();">Kosongkan</button>
+        </div>
+        <div id="txCartList"></div>
+        <button class="ok" onclick="submitTx()">Simpan Semua Transaksi</button>
       </div>
     </section>
 
@@ -148,27 +192,101 @@
         <h3 style="margin:0 0 8px 0;font-size:15px;">Stok Kasir (Terpisah dari Rak Gudang)</h3>
         <div id="kasirList"></div>
       </div>
-      <div class="card" id="kasirCartCard">
-        <div class="meta" id="kasirSelectedLabel">Tap kartu produk di atas untuk dijual</div>
-        <input type="number" id="kasirQty" placeholder="Qty Jual" min="1" style="margin-top:8px;" />
+      <div class="card">
+        <div class="meta" id="kasirSelectedLabel" style="margin-bottom:8px;">Tap kartu produk di atas untuk dijual</div>
+        <input type="number" id="kasirQty" placeholder="Qty Jual" min="1" />
+        <button class="secondary" onclick="addToKasirCart()" style="margin-bottom:8px;">+ Tambah ke Keranjang</button>
+        <div id="kasirCartList"></div>
         <button class="ok" onclick="submitKasirSale()">Proses Penjualan Kasir</button>
       </div>
     </section>
 
+    <!-- MASTER (SKU & BIN) -->
+    <section id="tab-master" class="hidden">
+      <div class="grid-2">
+        <button class="unit-btn active" id="btnMasterSku" onclick="switchMasterMode('sku')">Master SKU</button>
+        <button class="unit-btn" id="btnMasterBin" onclick="switchMasterMode('bin')">Master Bin</button>
+      </div>
+
+      <div id="masterSkuPanel">
+        <div class="card">
+          <strong style="font-size:14px;">Tambah / Edit SKU</strong>
+          <input type="text" id="mSkuCode" placeholder="Kode SKU (mis. PBA0010)" style="margin-top:8px;" />
+          <input type="text" id="mSkuName" placeholder="Nama Lengkap Barang" />
+          <div class="unit-grid" id="mSkuUnitGrid">
+            <button class="unit-btn active" onclick="setMasterSkuUnit('PALLET', this)">PALLET</button>
+            <button class="unit-btn" onclick="setMasterSkuUnit('CRT', this)">CRT</button>
+            <button class="unit-btn" onclick="setMasterSkuUnit('KTN', this)">KTN</button>
+            <button class="unit-btn" onclick="setMasterSkuUnit('PCS', this)">PCS</button>
+          </div>
+          <input type="number" id="mSkuCap" placeholder="Kapasitas per Pallet (mis. 40)" min="1" />
+          <button class="ok" onclick="saveMasterSku()">Simpan SKU</button>
+        </div>
+        <div id="masterSkuList"></div>
+      </div>
+
+      <div id="masterBinPanel" class="hidden">
+        <div class="card">
+          <strong style="font-size:14px;">Tambah / Edit Bin Rak Double-Deep</strong>
+          <input type="text" id="mBinCode" placeholder="Kode Bin (mis. CS1-04-L01-A)" style="margin-top:8px;" />
+          <div class="unit-grid" id="mBinZoneGrid">
+            <button class="unit-btn active" onclick="setMasterBinZone('CS1', this)">CS1</button>
+            <button class="unit-btn" onclick="setMasterBinZone('CS2', this)">CS2</button>
+            <button class="unit-btn" onclick="setMasterBinZone('DR1', this)">DR1</button>
+            <button class="unit-btn" onclick="setMasterBinZone('DR2', this)">DR2</button>
+          </div>
+          <div class="grid-2" id="mBinDepthGrid">
+            <button class="unit-btn active" onclick="setMasterBinDepth('A', this)">Depan (-A)</button>
+            <button class="unit-btn" onclick="setMasterBinDepth('B', this)">Belakang (-B)</button>
+          </div>
+          <button class="ok" onclick="saveMasterBin()">Simpan Bin</button>
+        </div>
+        <div id="masterBinList"></div>
+      </div>
+    </section>
+
+    <!-- ADMIN (KELOLA USER & HAK AKSES) -->
+    <section id="tab-admin" class="hidden">
+      <div class="card">
+        <div class="row-between" style="margin-bottom:8px;">
+          <strong style="font-size:14px;" id="adminFormTitle">Tambah User Baru</strong>
+          <button class="btn-mini" onclick="resetAdminForm()">Reset</button>
+        </div>
+        <input type="text" id="uName" placeholder="Nama User" />
+        <input type="text" inputmode="numeric" id="uPin" placeholder="PIN Login (mis. 3333)" />
+        <div class="grid-3" id="uRoleGrid">
+          <button class="unit-btn" onclick="setUserRole('ADMIN', this)">ADMIN</button>
+          <button class="unit-btn active" onclick="setUserRole('STAFF', this)">STAFF</button>
+          <button class="unit-btn" onclick="setUserRole('KASIR', this)">KASIR</button>
+        </div>
+        <div class="meta" style="margin-bottom:6px;">Hak Akses Menu:</div>
+        <div class="perm-wrap" id="permChips"></div>
+        <button class="ok" onclick="saveUser()">Simpan User</button>
+      </div>
+      <div id="adminUserList"></div>
+    </section>
+
     <!-- RIWAYAT -->
     <section id="tab-log" class="hidden">
+      <div class="row-between" style="margin-bottom:8px;align-items:center;">
+        <span class="meta" style="margin:0;">100 Transaksi Terakhir</span>
+        <button class="btn-mini" onclick="window.open('/api/export/transactions.csv','_blank')">Ekspor CSV</button>
+      </div>
       <div id="logList"></div>
     </section>
   </main>
 
   <nav class="bottom-nav hidden" id="bottomNav">
-    <button class="active" onclick="switchTab('stok', this)">Stok</button>
-    <button onclick="switchTab('tx', this)">Transaksi</button>
-    <button onclick="switchTab('kasir', this)">Kasir</button>
-    <button onclick="switchTab('log', this)">Riwayat</button>
+    <button data-tab="stok" class="active" onclick="switchTab('stok', this)">Stok</button>
+    <button data-tab="tx" onclick="switchTab('tx', this)">Transaksi</button>
+    <button data-tab="kasir" onclick="switchTab('kasir', this)">Kasir</button>
+    <button data-tab="master" onclick="switchTab('master', this)">Master</button>
+    <button data-tab="admin" onclick="switchTab('admin', this)">Admin</button>
+    <button data-tab="log" onclick="switchTab('log', this)">Riwayat</button>
   </nav>
 
   <script>
+    const ALL_PERMS = ["stok", "inbound", "picking", "outbound", "kasir", "master", "admin"];
     let currentUser = null;
     let skus = [];
     let bins = [];
@@ -176,14 +294,28 @@
     let selectedBin = "";
     let selectedUnit = "PALLET";
     let txType = "INBOUND";
+    let txCart = [];
     let kasirSelectedSku = "";
     let kasirSelectedUnit = "PCS";
+    let kasirCart = [];
+    let mSkuUnit = "PALLET";
+    let mBinZone = "CS1";
+    let mBinDepth = "A";
+    let editUserId = null;
+    let uRole = "STAFF";
+    let uPerms = new Set(["stok", "inbound", "picking", "outbound"]);
 
     function showToast(msg) {
       const t = document.getElementById("toast");
       t.textContent = msg;
       t.style.display = "block";
-      setTimeout(() => t.style.display = "none", 2600);
+      setTimeout(() => t.style.display = "none", 2800);
+    }
+
+    function hasPerm(p) {
+      if (!currentUser) return false;
+      if (currentUser.role === "ADMIN") return true;
+      return currentUser.permissions.split(",").map(s => s.trim()).includes(p);
     }
 
     async function doLogin() {
@@ -197,10 +329,34 @@
       if (!res.ok) return showToast(data.message || "PIN salah");
       currentUser = data;
       document.getElementById("userBadge").textContent = `${data.name} (${data.role})`;
+      document.getElementById("logoutBtn").classList.remove("hidden");
       document.getElementById("loginView").classList.add("hidden");
       document.getElementById("bottomNav").classList.remove("hidden");
+
+      // Terapkan hak akses menu
+      document.querySelectorAll("#bottomNav button").forEach(btn => {
+        const t = btn.dataset.tab;
+        let allowed = true;
+        if (t === "tx") allowed = hasPerm("inbound") || hasPerm("picking") || hasPerm("outbound");
+        else if (t === "kasir") allowed = hasPerm("kasir");
+        else if (t === "master") allowed = hasPerm("master");
+        else if (t === "admin") allowed = hasPerm("admin");
+        btn.classList.toggle("hidden", !allowed);
+      });
+
       await loadMaster();
-      switchTab("stok", document.querySelector("#bottomNav button"));
+      renderPermChips();
+      switchTab("stok", document.querySelector('#bottomNav button[data-tab="stok"]'));
+    }
+
+    function doLogout() {
+      currentUser = null;
+      document.getElementById("pinInput").value = "";
+      document.getElementById("userBadge").textContent = "Belum Login";
+      document.getElementById("logoutBtn").classList.add("hidden");
+      document.getElementById("bottomNav").classList.add("hidden");
+      ["stok", "tx", "kasir", "master", "admin", "log"].forEach(t => document.getElementById(`tab-${t}`).classList.add("hidden"));
+      document.getElementById("loginView").classList.remove("hidden");
     }
 
     async function loadMaster() {
@@ -208,21 +364,26 @@
       bins = await (await fetch("/api/bins")).json();
       renderTxSkuCards();
       renderTxBinCards();
+      renderMasterLists();
     }
 
     function switchTab(name, btn) {
-      ["stok", "tx", "kasir", "log"].forEach(t => document.getElementById(`tab-${t}`).classList.add("hidden"));
+      ["stok", "tx", "kasir", "master", "admin", "log"].forEach(t => document.getElementById(`tab-${t}`).classList.add("hidden"));
       document.getElementById(`tab-${name}`).classList.remove("hidden");
       document.querySelectorAll("#bottomNav button").forEach(b => b.classList.remove("active"));
       if (btn) btn.classList.add("active");
       if (name === "stok") loadStock();
       if (name === "kasir") loadKasirStock();
+      if (name === "master") loadMaster();
+      if (name === "admin") loadUsers();
       if (name === "log") loadLogs();
     }
 
     async function loadStock() {
       const q = document.getElementById("stockSearch").value.trim();
       const rows = await (await fetch(`/api/stock?q=${encodeURIComponent(q)}`)).json();
+      const pallets = rows.filter(r => r.unit === "PALLET").reduce((a, b) => a + b.qty, 0);
+      document.getElementById("stockSummary").textContent = `${rows.length} posisi rak • ${pallets} PALLET`;
       const el = document.getElementById("stockList");
       if (!rows.length) { el.innerHTML = `<div class="card meta">Tidak ada stok ditemukan.</div>`; return; }
       el.innerHTML = rows.map(r => `
@@ -270,10 +431,49 @@
       btn.classList.add("active");
     }
 
-    async function submitTx() {
+    function addToTxCart(splitPallet) {
       const qty = parseInt(document.getElementById("txQty").value, 10);
-      const ref_doc = document.getElementById("refDoc").value.trim() || "MANUAL";
       if (!selectedSku || !selectedBin || !qty || qty <= 0) return showToast("Pilih SKU, Bin, dan Qty valid");
+      const skuObj = skus.find(s => s.code === selectedSku);
+      const cap = skuObj ? skuObj.pallet_cap : 1;
+
+      if (splitPallet && selectedUnit !== "PALLET" && cap > 1 && qty >= cap) {
+        const fullPallets = Math.floor(qty / cap);
+        const rem = qty % cap;
+        if (fullPallets > 0) mergeTxCartItem(selectedSku, selectedBin, "PALLET", fullPallets);
+        if (rem > 0) mergeTxCartItem(selectedSku, selectedBin, selectedUnit, rem);
+        showToast(`Dipecah: ${fullPallets} PALLET` + (rem > 0 ? ` + ${rem} ${selectedUnit}` : ""));
+      } else {
+        mergeTxCartItem(selectedSku, selectedBin, selectedUnit, qty);
+      }
+      document.getElementById("txQty").value = "";
+      renderTxCart();
+    }
+
+    function mergeTxCartItem(sku_code, bin_code, unit, qty) {
+      const found = txCart.find(i => i.sku_code === sku_code && i.bin_code === bin_code && i.unit === unit);
+      if (found) found.qty += qty;
+      else txCart.push({ sku_code, bin_code, unit, qty });
+    }
+
+    function renderTxCart() {
+      document.getElementById("txCartCount").textContent = txCart.length;
+      const el = document.getElementById("txCartList");
+      if (!txCart.length) { el.innerHTML = `<div class="meta" style="margin-bottom:8px;">Belum ada item ditambahkan.</div>`; return; }
+      el.innerHTML = txCart.map((i, idx) => `
+        <div class="card" style="padding:9px 10px;">
+          <div class="row-between">
+            <div><b>${i.sku_code}</b> • ${i.bin_code} <span class="pill ok">${i.qty} ${i.unit}</span></div>
+            <button class="btn-mini danger" onclick="txCart.splice(${idx},1);renderTxCart();">Hapus</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function submitTx() {
+      if (!txCart.length) return showToast("Tambahkan minimal 1 item ke daftar SJ");
+      const ref_doc = document.getElementById("refDoc").value.trim() || "MANUAL";
+      const note = document.getElementById("txNote").value.trim();
       const res = await fetch("/api/transactions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -281,13 +481,17 @@
           tx_id: crypto.randomUUID(),
           tx_type: txType,
           ref_doc,
+          note,
           user_name: currentUser.name,
-          items: [{ sku_code: selectedSku, bin_code: selectedBin, unit: selectedUnit, qty }]
+          items: txCart
         })
       });
       const data = await res.json();
       showToast(data.message);
-      if (res.ok) document.getElementById("txQty").value = "";
+      if (res.ok) {
+        txCart = [];
+        renderTxCart();
+      }
     }
 
     async function loadKasirStock() {
@@ -302,24 +506,232 @@
       `).join("");
     }
 
-    async function submitKasirSale() {
+    function addToKasirCart() {
       const qty = parseInt(document.getElementById("kasirQty").value, 10);
       if (!kasirSelectedSku || !qty || qty <= 0) return showToast("Pilih produk Kasir & Qty valid");
+      const found = kasirCart.find(i => i.sku_code === kasirSelectedSku && i.unit === kasirSelectedUnit);
+      if (found) found.qty += qty;
+      else kasirCart.push({ sku_code: kasirSelectedSku, unit: kasirSelectedUnit, qty });
+      document.getElementById("kasirQty").value = "";
+      renderKasirCart();
+    }
+
+    function renderKasirCart() {
+      document.getElementById("kasirCartList").innerHTML = kasirCart.map((i, idx) => `
+        <div class="card" style="padding:8px 10px;">
+          <div class="row-between">
+            <span><b>${i.sku_code}</b> • ${i.qty} ${i.unit}</span>
+            <button class="btn-mini danger" onclick="kasirCart.splice(${idx},1);renderKasirCart();">Hapus</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    async function submitKasirSale() {
+      if (!kasirCart.length) return showToast("Keranjang kasir masih kosong");
       const res = await fetch("/api/kasir/sale", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           tx_id: crypto.randomUUID(),
           user_name: currentUser.name,
-          items: [{ sku_code: kasirSelectedSku, unit: kasirSelectedUnit, qty }]
+          items: kasirCart
         })
       });
       const data = await res.json();
       showToast(data.message);
       if (res.ok) {
-        document.getElementById("kasirQty").value = "";
+        kasirCart = [];
+        renderKasirCart();
         loadKasirStock();
       }
+    }
+
+    // MASTER SKU & BIN
+    function switchMasterMode(mode) {
+      document.getElementById("masterSkuPanel").classList.toggle("hidden", mode !== "sku");
+      document.getElementById("masterBinPanel").classList.toggle("hidden", mode !== "bin");
+      document.getElementById("btnMasterSku").classList.toggle("active", mode === "sku");
+      document.getElementById("btnMasterBin").classList.toggle("active", mode === "bin");
+    }
+
+    function setMasterSkuUnit(u, btn) {
+      mSkuUnit = u;
+      document.querySelectorAll("#mSkuUnitGrid button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    function setMasterBinZone(z, btn) {
+      mBinZone = z;
+      document.querySelectorAll("#mBinZoneGrid button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    function setMasterBinDepth(d, btn) {
+      mBinDepth = d;
+      document.querySelectorAll("#mBinDepthGrid button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    function renderMasterLists() {
+      document.getElementById("masterSkuList").innerHTML = skus.map(s => `
+        <div class="card">
+          <div class="row-between">
+            <div><span class="sku-code">${s.code}</span> <span class="pill">${s.default_unit} • Cap ${s.pallet_cap}</span></div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-mini" onclick="fillSkuForm('${s.code}','${s.name.replace(/'/g,"\\'")}','${s.default_unit}',${s.pallet_cap})">Edit</button>
+              <button class="btn-mini danger" onclick="deleteMasterSku('${s.code}')">Hapus</button>
+            </div>
+          </div>
+          <div class="sku-name">${s.name}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("masterBinList").innerHTML = bins.map(b => `
+        <div class="card">
+          <div class="row-between">
+            <div><span class="sku-code">${b.code}</span> <span class="pill">${b.zone} • ${b.rack_depth === 'A' ? 'Depan (-A)' : 'Belakang (-B)'}</span></div>
+            <button class="btn-mini danger" onclick="deleteMasterBin('${b.code}')">Hapus</button>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    function fillSkuForm(code, name, unit, cap) {
+      document.getElementById("mSkuCode").value = code;
+      document.getElementById("mSkuName").value = name;
+      document.getElementById("mSkuCap").value = cap;
+      mSkuUnit = unit;
+      document.querySelectorAll("#mSkuUnitGrid button").forEach(b => b.classList.toggle("active", b.textContent === unit));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    async function saveMasterSku() {
+      const code = document.getElementById("mSkuCode").value.trim();
+      const name = document.getElementById("mSkuName").value.trim();
+      const pallet_cap = parseInt(document.getElementById("mSkuCap").value, 10) || 1;
+      const res = await fetch("/api/skus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, name, default_unit: mSkuUnit, pallet_cap })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      if (res.ok) {
+        document.getElementById("mSkuCode").value = "";
+        document.getElementById("mSkuName").value = "";
+        document.getElementById("mSkuCap").value = "";
+        loadMaster();
+      }
+    }
+
+    async function deleteMasterSku(code) {
+      await fetch(`/api/skus/${encodeURIComponent(code)}`, { method: "DELETE" });
+      showToast(`SKU ${code} dihapus`);
+      loadMaster();
+    }
+
+    async function saveMasterBin() {
+      const code = document.getElementById("mBinCode").value.trim();
+      const res = await fetch("/api/bins", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code, zone: mBinZone, rack_depth: mBinDepth })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      if (res.ok) {
+        document.getElementById("mBinCode").value = "";
+        loadMaster();
+      }
+    }
+
+    async function deleteMasterBin(code) {
+      await fetch(`/api/bins/${encodeURIComponent(code)}`, { method: "DELETE" });
+      showToast(`Bin ${code} dihapus`);
+      loadMaster();
+    }
+
+    // ADMIN USER MANAGEMENT
+    function renderPermChips() {
+      document.getElementById("permChips").innerHTML = ALL_PERMS.map(p => `
+        <span class="perm-chip ${uPerms.has(p) ? 'active' : ''}" onclick="togglePerm('${p}')">${p}</span>
+      `).join("");
+    }
+
+    function togglePerm(p) {
+      if (uPerms.has(p)) uPerms.delete(p); else uPerms.add(p);
+      renderPermChips();
+    }
+
+    function setUserRole(r, btn) {
+      uRole = r;
+      document.querySelectorAll("#uRoleGrid button").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    function resetAdminForm() {
+      editUserId = null;
+      document.getElementById("adminFormTitle").textContent = "Tambah User Baru";
+      document.getElementById("uName").value = "";
+      document.getElementById("uPin").value = "";
+      uRole = "STAFF";
+      uPerms = new Set(["stok", "inbound", "picking", "outbound"]);
+      renderPermChips();
+    }
+
+    async function loadUsers() {
+      const users = await (await fetch("/api/users")).json();
+      document.getElementById("adminUserList").innerHTML = users.map(u => `
+        <div class="card">
+          <div class="row-between">
+            <div><span class="sku-code">${u.name}</span> <span class="pill">${u.role} • PIN: ${u.pin}</span></div>
+            <div style="display:flex;gap:6px;">
+              <button class="btn-mini" onclick="editUser(${u.id},'${u.name.replace(/'/g,"\\'")}','${u.pin}','${u.role}','${u.permissions}')">Edit</button>
+              <button class="btn-mini danger" onclick="deleteUser(${u.id})">Hapus</button>
+            </div>
+          </div>
+          <div class="meta">Akses: ${u.permissions}</div>
+        </div>
+      `).join("");
+    }
+
+    function editUser(id, name, pin, role, perms) {
+      editUserId = id;
+      document.getElementById("adminFormTitle").textContent = `Edit User: ${name}`;
+      document.getElementById("uName").value = name;
+      document.getElementById("uPin").value = pin;
+      uRole = role;
+      document.querySelectorAll("#uRoleGrid button").forEach(b => b.classList.toggle("active", b.textContent === role));
+      uPerms = new Set(perms.split(",").map(s => s.trim()).filter(Boolean));
+      renderPermChips();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    async function saveUser() {
+      const name = document.getElementById("uName").value.trim();
+      const pin = document.getElementById("uPin").value.trim();
+      const permissions = Array.from(uPerms).join(",");
+      if (!name || !pin) return showToast("Nama dan PIN wajib diisi");
+      const url = editUserId ? `/api/users/${editUserId}` : "/api/users";
+      const method = editUserId ? "PUT" : "POST";
+      const res = await fetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, pin, role: uRole, permissions })
+      });
+      const data = await res.json();
+      showToast(data.message);
+      if (res.ok) {
+        resetAdminForm();
+        loadUsers();
+      }
+    }
+
+    async function deleteUser(id) {
+      await fetch(`/api/users/${id}`, { method: "DELETE" });
+      showToast("User dihapus");
+      loadUsers();
     }
 
     async function loadLogs() {
@@ -328,10 +740,11 @@
         <div class="card">
           <div class="row-between"><span class="sku-code">${r.tx_type}</span><span class="pill warn">${r.qty} ${r.unit}</span></div>
           <div class="sku-name">${r.sku_code} • ${r.bin_code || 'KASIR'}</div>
-          <div class="meta">Ref: ${r.ref_doc} • Oleh: ${r.user_name}</div>
+          <div class="meta">Ref: ${r.ref_doc} • Oleh: ${r.user_name}${r.note ? ' • ' + r.note : ''}</div>
         </div>
       `).join("");
     }
   </script>
 </body>
 </html>
+```
