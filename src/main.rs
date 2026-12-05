@@ -1,8 +1,9 @@
+```rust
 use axum::{
-    extract::{Query, State},
-    http::StatusCode,
-    response::Json,
-    routing::{get, post},
+    extract::{Path, Query, State},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Json},
+    routing::{delete, get, post, put},
     Router,
 };
 use chrono::Utc;
@@ -98,7 +99,7 @@ struct TxItem {
 #[derive(Deserialize)]
 struct BatchTxReq {
     tx_id: String,
-    tx_type: String, // INBOUND | PICKING | OUTBOUND_INTERNAL | OUTBOUND_B2B | OUTBOUND_B2C | KASIR_TRANSFER
+    tx_type: String,
     ref_doc: String,
     user_name: String,
     note: Option<String>,
@@ -114,7 +115,22 @@ struct KasirSaleReq {
 }
 
 #[derive(Deserialize)]
-struct CreateUserReq {
+struct UpsertSkuReq {
+    code: String,
+    name: String,
+    default_unit: String,
+    pallet_cap: i64,
+}
+
+#[derive(Deserialize)]
+struct UpsertBinReq {
+    code: String,
+    zone: String,
+    rack_depth: String,
+}
+
+#[derive(Deserialize)]
+struct UpsertUserReq {
     name: String,
     pin: String,
     role: String,
@@ -145,13 +161,18 @@ async fn main() {
     let api = Router::new()
         .route("/health", get(health))
         .route("/login", post(login))
-        .route("/skus", get(list_skus))
-        .route("/bins", get(list_bins))
+        .route("/skus", get(list_skus).post(upsert_sku))
+        .route("/skus/:code", delete(delete_sku))
+        .route("/bins", get(list_bins).post(upsert_bin))
+        .route("/bins/:code", delete(delete_bin))
         .route("/stock", get(list_stock))
         .route("/kasir/stock", get(list_kasir_stock))
         .route("/transactions", get(list_transactions).post(create_batch_tx))
         .route("/kasir/sale", post(create_kasir_sale))
-        .route("/users", get(list_users).post(create_user));
+        .route("/users", get(list_users).post(create_user))
+        .route("/users/:id", put(update_user).delete(delete_user))
+        .route("/export/stock.csv", get(export_stock_csv))
+        .route("/export/transactions.csv", get(export_transactions_csv));
 
     let app = Router::new()
         .nest("/api", api)
@@ -222,6 +243,63 @@ async fn init_db(pool: &PgPool) {
         .await
         .expect("Gagal inisialisasi skema PostgreSQL");
 
+    // Seed 14 Master SKUs (idempotent, aman dijalankan ulang)
+    let seed_skus = [
+        ("PBA0001", "Produk Balian 0001 - Cold", "PALLET", 40_i64),
+        ("PBA0002", "Produk Balian 0002 - Cold", "PALLET", 40_i64),
+        ("PBA0003", "Produk Balian 0003 - Dry", "CRT", 50_i64),
+        ("PBA0004", "Produk Balian 0004 - Dry", "KTN", 60_i64),
+        ("PBA0005", "Produk Balian 0005 - Cold", "PALLET", 40_i64),
+        ("PBA0006", "Produk Balian 0006 - Cold", "CRT", 48_i64),
+        ("PBA0007", "Produk Balian 0007 - Dry", "KTN", 60_i64),
+        ("PBA0008", "Produk Balian 0008 - Dry", "CRT", 45_i64),
+        ("PBA0009", "Produk Balian 0009 - Cold", "PALLET", 36_i64),
+        ("PBA0248", "Produk Balian 0248 - Kasir Ready", "PCS", 100_i64),
+        ("PBA0249", "Produk Balian 0249 - Kasir Ready", "PCS", 100_i64),
+        ("PBA0250", "Produk Balian 0250 - Kasir Ready", "PCS", 80_i64),
+        ("PBA0251", "Produk Balian 0251 - Dry Retail", "PCS", 120_i64),
+        ("PBA0252", "Produk Balian 0252 - Cold Retail", "PCS", 90_i64),
+    ];
+    for (code, name, unit, cap) in seed_skus {
+        let _ = sqlx::query(
+            "INSERT INTO skus (code, name, default_unit, pallet_cap) VALUES ($1, $2, $3, $4) ON CONFLICT (code) DO NOTHING",
+        )
+        .bind(code)
+        .bind(name)
+        .bind(unit)
+        .bind(cap)
+        .execute(pool)
+        .await;
+    }
+
+    // Seed Double-Deep Bins (CS1, CS2, DR1, DR2; -A Depan, -B Belakang)
+    let seed_bins = [
+        ("CS1-01-L01-A", "CS1", "A"),
+        ("CS1-01-L01-B", "CS1", "B"),
+        ("CS1-02-L01-A", "CS1", "A"),
+        ("CS1-02-L01-B", "CS1", "B"),
+        ("CS2-01-L01-A", "CS2", "A"),
+        ("CS2-01-L01-B", "CS2", "B"),
+        ("CS2-02-L01-A", "CS2", "A"),
+        ("DR1-01-L01-A", "DR1", "A"),
+        ("DR1-01-L01-B", "DR1", "B"),
+        ("DR1-02-L01-A", "DR1", "A"),
+        ("DR1-02-L01-B", "DR1", "B"),
+        ("DR2-03-L02-A", "DR2", "A"),
+        ("DR2-03-L02-B", "DR2", "B"),
+    ];
+    for (code, zone, depth) in seed_bins {
+        let _ = sqlx::query(
+            "INSERT INTO bins (code, zone, rack_depth) VALUES ($1, $2, $3) ON CONFLICT (code) DO NOTHING",
+        )
+        .bind(code)
+        .bind(zone)
+        .bind(depth)
+        .execute(pool)
+        .await;
+    }
+
+    // Seed default users hanya jika tabel users masih kosong
     let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
         .fetch_one(pool)
         .await
@@ -231,51 +309,13 @@ async fn init_db(pool: &PgPool) {
         let now = Utc::now().to_rfc3339();
         let _ = sqlx::query(
             "INSERT INTO users (name, pin, role, permissions) VALUES \
-            ('Admin Gudang', '1234', 'ADMIN', 'stok,inbound,picking,outbound,kasir,admin'), \
+            ('Admin Gudang', '1234', 'ADMIN', 'stok,inbound,picking,outbound,kasir,master,admin'), \
             ('Operator Gudang', '1111', 'STAFF', 'stok,inbound,picking,outbound'), \
             ('Kasir Toko', '2222', 'KASIR', 'stok,kasir') \
             ON CONFLICT (pin) DO NOTHING",
         )
         .execute(pool)
         .await;
-
-        let seed_skus = [
-            ("PBA0001", "Produk Balian 0001 - Cold", "PALLET", 40_i64),
-            ("PBA0002", "Produk Balian 0002 - Cold", "PALLET", 40_i64),
-            ("PBA0003", "Produk Balian 0003 - Dry", "CRT", 50_i64),
-            ("PBA0004", "Produk Balian 0004 - Dry", "KTN", 60_i64),
-            ("PBA0248", "Produk Balian 0248 - Kasir Ready", "PCS", 100_i64),
-        ];
-        for (code, name, unit, cap) in seed_skus {
-            let _ = sqlx::query(
-                "INSERT INTO skus (code, name, default_unit, pallet_cap) VALUES ($1, $2, $3, $4) ON CONFLICT (code) DO NOTHING",
-            )
-            .bind(code)
-            .bind(name)
-            .bind(unit)
-            .bind(cap)
-            .execute(pool)
-            .await;
-        }
-
-        let seed_bins = [
-            ("CS1-01-L01-A", "CS1", "A"),
-            ("CS1-01-L01-B", "CS1", "B"),
-            ("CS2-02-L01-A", "CS2", "A"),
-            ("DR1-01-L01-A", "DR1", "A"),
-            ("DR1-01-L01-B", "DR1", "B"),
-            ("DR2-03-L02-A", "DR2", "A"),
-        ];
-        for (code, zone, depth) in seed_bins {
-            let _ = sqlx::query(
-                "INSERT INTO bins (code, zone, rack_depth) VALUES ($1, $2, $3) ON CONFLICT (code) DO NOTHING",
-            )
-            .bind(code)
-            .bind(zone)
-            .bind(depth)
-            .execute(pool)
-            .await;
-        }
 
         let _ = sqlx::query(
             "INSERT INTO rack_stock (bin_code, sku_code, unit, qty, updated_at) VALUES \
@@ -291,6 +331,13 @@ async fn init_db(pool: &PgPool) {
             "INSERT INTO kasir_stock (sku_code, unit, qty, updated_at) VALUES ('PBA0248', 'PCS', 30, $1) ON CONFLICT (sku_code) DO NOTHING",
         )
         .bind(&now)
+        .execute(pool)
+        .await;
+    } else {
+        // Pastikan ADMIN lama punya izin master & admin
+        let _ = sqlx::query(
+            "UPDATE users SET permissions = 'stok,inbound,picking,outbound,kasir,master,admin' WHERE role = 'ADMIN' AND permissions NOT LIKE '%master%'",
+        )
         .execute(pool)
         .await;
     }
@@ -345,12 +392,103 @@ async fn list_skus(State(state): State<AppState>) -> Json<Vec<Sku>> {
     Json(rows)
 }
 
+async fn upsert_sku(
+    State(state): State<AppState>,
+    Json(req): Json<UpsertSkuReq>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    let code = req.code.trim().to_uppercase();
+    let name = req.name.trim().to_string();
+    let unit = req.default_unit.trim().to_uppercase();
+    if code.is_empty() || name.is_empty() || req.pallet_cap <= 0 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiMsg {
+                ok: false,
+                message: "Kode, nama SKU, dan kapasitas pallet (>0) wajib diisi".to_string(),
+            }),
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO skus (code, name, default_unit, pallet_cap) VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name, default_unit = EXCLUDED.default_unit, pallet_cap = EXCLUDED.pallet_cap",
+    )
+    .bind(&code)
+    .bind(&name)
+    .bind(&unit)
+    .bind(req.pallet_cap)
+    .execute(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+
+    Ok(Json(ApiMsg {
+        ok: true,
+        message: format!("SKU {} berhasil disimpan", code),
+    }))
+}
+
+async fn delete_sku(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    sqlx::query("DELETE FROM skus WHERE code = $1")
+        .bind(code.trim().to_uppercase())
+        .execute(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+    Ok(Json(ApiMsg { ok: true, message: "SKU dihapus".to_string() }))
+}
+
 async fn list_bins(State(state): State<AppState>) -> Json<Vec<Bin>> {
     let rows = sqlx::query_as::<_, Bin>("SELECT code, zone, rack_depth FROM bins ORDER BY code")
         .fetch_all(&state.pool)
         .await
         .unwrap_or_default();
     Json(rows)
+}
+
+async fn upsert_bin(
+    State(state): State<AppState>,
+    Json(req): Json<UpsertBinReq>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    let code = req.code.trim().to_uppercase();
+    let zone = req.zone.trim().to_uppercase();
+    let depth = req.rack_depth.trim().to_uppercase();
+    if code.is_empty() || zone.is_empty() || (depth != "A" && depth != "B") {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiMsg {
+                ok: false,
+                message: "Kode bin, zona, dan posisi (A/B) wajib valid".to_string(),
+            }),
+        ));
+    }
+    sqlx::query(
+        "INSERT INTO bins (code, zone, rack_depth) VALUES ($1, $2, $3) \
+         ON CONFLICT (code) DO UPDATE SET zone = EXCLUDED.zone, rack_depth = EXCLUDED.rack_depth",
+    )
+    .bind(&code)
+    .bind(&zone)
+    .bind(&depth)
+    .execute(&state.pool)
+    .await
+    .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+
+    Ok(Json(ApiMsg {
+        ok: true,
+        message: format!("Bin {} berhasil disimpan", code),
+    }))
+}
+
+async fn delete_bin(
+    State(state): State<AppState>,
+    Path(code): Path<String>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    sqlx::query("DELETE FROM bins WHERE code = $1")
+        .bind(code.trim().to_uppercase())
+        .execute(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+    Ok(Json(ApiMsg { ok: true, message: "Bin dihapus".to_string() }))
 }
 
 async fn list_stock(
@@ -365,7 +503,7 @@ async fn list_stock(
         FROM rack_stock r
         JOIN bins b ON r.bin_code = b.code
         JOIN skus s ON r.sku_code = s.code
-        WHERE r.qty > 0 AND (LOWER(r.sku_code) LIKE $1 OR LOWER(s.name) LIKE $1 OR LOWER(r.bin_code) LIKE $1)
+        WHERE r.qty > 0 AND (LOWER(r.sku_code) LIKE $1 OR LOWER(s.name) LIKE $1 OR LOWER(r.bin_code) LIKE $1 OR LOWER(b.zone) LIKE $1)
         ORDER BY r.bin_code, r.sku_code
         "#,
     )
@@ -394,7 +532,7 @@ async fn list_kasir_stock(State(state): State<AppState>) -> Json<Vec<KasirStockR
 
 async fn list_transactions(State(state): State<AppState>) -> Json<Vec<TxLog>> {
     let rows = sqlx::query_as::<_, TxLog>(
-        "SELECT tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at FROM transactions ORDER BY id DESC LIMIT 50",
+        "SELECT tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at FROM transactions ORDER BY id DESC LIMIT 100",
     )
     .fetch_all(&state.pool)
     .await
@@ -500,8 +638,8 @@ async fn create_batch_tx(
                     Json(ApiMsg {
                         ok: false,
                         message: format!(
-                            "Stok {} di {} tidak cukup (tersedia: {})",
-                            item.sku_code, bin, avail
+                            "Stok {} ({}) di {} tidak cukup (tersedia: {})",
+                            item.sku_code, item.unit, bin, avail
                         ),
                     }),
                 ));
@@ -566,7 +704,7 @@ async fn create_batch_tx(
 
     Ok(Json(ApiMsg {
         ok: true,
-        message: "Transaksi berhasil disimpan".to_string(),
+        message: format!("{} item transaksi berhasil disimpan", req.items.len()),
     }))
 }
 
@@ -693,12 +831,12 @@ async fn list_users(State(state): State<AppState>) -> Json<Vec<User>> {
 
 async fn create_user(
     State(state): State<AppState>,
-    Json(req): Json<CreateUserReq>,
+    Json(req): Json<UpsertUserReq>,
 ) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
     sqlx::query("INSERT INTO users (name, pin, role, permissions) VALUES ($1, $2, $3, $4)")
         .bind(req.name.trim())
         .bind(req.pin.trim())
-        .bind(req.role.trim())
+        .bind(req.role.trim().to_uppercase())
         .bind(req.permissions.trim())
         .execute(&state.pool)
         .await
@@ -717,3 +855,130 @@ async fn create_user(
         message: "User berhasil ditambahkan".to_string(),
     }))
 }
+
+async fn update_user(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    Json(req): Json<UpsertUserReq>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    sqlx::query("UPDATE users SET name = $1, pin = $2, role = $3, permissions = $4 WHERE id = $5")
+        .bind(req.name.trim())
+        .bind(req.pin.trim())
+        .bind(req.role.trim().to_uppercase())
+        .bind(req.permissions.trim())
+        .bind(id)
+        .execute(&state.pool)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(ApiMsg {
+                    ok: false,
+                    message: e.to_string(),
+                }),
+            )
+        })?;
+
+    Ok(Json(ApiMsg {
+        ok: true,
+        message: "User berhasil diperbarui".to_string(),
+    }))
+}
+
+async fn delete_user(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(id)
+        .execute(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+
+    Ok(Json(ApiMsg {
+        ok: true,
+        message: "User dihapus".to_string(),
+    }))
+}
+
+fn csv_escape(s: &str) -> String {
+    if s.contains(',') || s.contains('"') || s.contains('\n') {
+        format!("\"{}\"", s.replace('"', "\"\""))
+    } else {
+        s.to_string()
+    }
+}
+
+async fn export_stock_csv(State(state): State<AppState>) -> impl IntoResponse {
+    let rows = sqlx::query_as::<_, RackStockRow>(
+        r#"
+        SELECT r.id, r.bin_code, b.zone, b.rack_depth, r.sku_code, s.name AS sku_name, r.unit, r.qty, r.updated_at
+        FROM rack_stock r
+        JOIN bins b ON r.bin_code = b.code
+        JOIN skus s ON r.sku_code = s.code
+        WHERE r.qty > 0
+        ORDER BY r.bin_code, r.sku_code
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let mut out = String::from("Bin,Zona,Posisi,SKU,Nama_Barang,Unit,Qty,Updated_At\n");
+    for r in rows {
+        out.push_str(&format!(
+            "{},{},{},{},{},{},{},{}\n",
+            csv_escape(&r.bin_code),
+            csv_escape(&r.zone),
+            csv_escape(&r.rack_depth),
+            csv_escape(&r.sku_code),
+            csv_escape(&r.sku_name),
+            csv_escape(&r.unit),
+            r.qty,
+            csv_escape(&r.updated_at)
+        ));
+    }
+
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, "text/csv; charset=utf-8".parse().unwrap());
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        "attachment; filename=\"stok-gudang.csv\"".parse().unwrap(),
+    );
+    (headers, out)
+}
+
+async fn export_transactions_csv(State(state): State<AppState>) -> impl IntoResponse {
+    let rows = sqlx::query_as::<_, TxLog>(
+        "SELECT tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at FROM transactions ORDER BY id DESC LIMIT 1000",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+
+    let mut out = String::from("Created_At,Tx_Type,Ref_Doc,SKU,Bin,Unit,Qty,User,Note,Tx_ID\n");
+    for r in rows {
+        out.push_str(&format!(
+            "{},{},{},{},{},{},{},{},{},{}\n",
+            csv_escape(&r.created_at),
+            csv_escape(&r.tx_type),
+            csv_escape(&r.ref_doc),
+            csv_escape(&r.sku_code),
+            csv_escape(&r.bin_code),
+            csv_escape(&r.unit),
+            r.qty,
+            csv_escape(&r.user_name),
+            csv_escape(&r.note),
+            csv_escape(&r.tx_id)
+        ));
+    }
+
+    let mut headers = HeaderMap::new();
+    headers.insert(header::CONTENT_TYPE, "text/csv; charset=utf-8".parse().unwrap());
+    headers.insert(
+        header::CONTENT_DISPOSITION,
+        "attachment; filename=\"riwayat-transaksi.csv\"".parse().unwrap(),
+    );
+    (headers, out)
+}
+```
