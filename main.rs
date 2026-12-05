@@ -1,0 +1,719 @@
+use axum::{
+    extract::{Query, State},
+    http::StatusCode,
+    response::Json,
+    routing::{get, post},
+    Router,
+};
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use sqlx::{postgres::PgPoolOptions, FromRow, PgPool};
+use std::env;
+use tower_http::{cors::CorsLayer, services::ServeDir};
+use uuid::Uuid;
+
+#[derive(Clone)]
+struct AppState {
+    pool: PgPool,
+}
+
+#[derive(Serialize, FromRow)]
+struct User {
+    id: i64,
+    name: String,
+    pin: String,
+    role: String,
+    permissions: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct Sku {
+    code: String,
+    name: String,
+    default_unit: String,
+    pallet_cap: i64,
+}
+
+#[derive(Serialize, FromRow)]
+struct Bin {
+    code: String,
+    zone: String,
+    rack_depth: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct RackStockRow {
+    id: i64,
+    bin_code: String,
+    zone: String,
+    rack_depth: String,
+    sku_code: String,
+    sku_name: String,
+    unit: String,
+    qty: i64,
+    updated_at: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct KasirStockRow {
+    sku_code: String,
+    sku_name: String,
+    unit: String,
+    qty: i64,
+    updated_at: String,
+}
+
+#[derive(Serialize, FromRow)]
+struct TxLog {
+    tx_id: String,
+    tx_type: String,
+    ref_doc: String,
+    sku_code: String,
+    bin_code: String,
+    unit: String,
+    qty: i64,
+    user_name: String,
+    note: String,
+    created_at: String,
+}
+
+#[derive(Deserialize)]
+struct LoginReq {
+    pin: String,
+}
+
+#[derive(Deserialize)]
+struct StockQuery {
+    q: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TxItem {
+    sku_code: String,
+    bin_code: Option<String>,
+    unit: String,
+    qty: i64,
+}
+
+#[derive(Deserialize)]
+struct BatchTxReq {
+    tx_id: String,
+    tx_type: String, // INBOUND | PICKING | OUTBOUND_INTERNAL | OUTBOUND_B2B | OUTBOUND_B2C | KASIR_TRANSFER
+    ref_doc: String,
+    user_name: String,
+    note: Option<String>,
+    items: Vec<TxItem>,
+}
+
+#[derive(Deserialize)]
+struct KasirSaleReq {
+    tx_id: String,
+    user_name: String,
+    note: Option<String>,
+    items: Vec<TxItem>,
+}
+
+#[derive(Deserialize)]
+struct CreateUserReq {
+    name: String,
+    pin: String,
+    role: String,
+    permissions: String,
+}
+
+#[derive(Serialize)]
+struct ApiMsg {
+    ok: bool,
+    message: String,
+}
+
+#[tokio::main]
+async fn main() {
+    let db_url = env::var("DATABASE_URL")
+        .expect("DATABASE_URL wajib diisi (contoh dari Neon/Supabase PostgreSQL)");
+
+    let pool = PgPoolOptions::new()
+        .max_connections(5)
+        .connect(&db_url)
+        .await
+        .expect("Gagal koneksi ke PostgreSQL");
+
+    init_db(&pool).await;
+
+    let state = AppState { pool };
+
+    let api = Router::new()
+        .route("/health", get(health))
+        .route("/login", post(login))
+        .route("/skus", get(list_skus))
+        .route("/bins", get(list_bins))
+        .route("/stock", get(list_stock))
+        .route("/kasir/stock", get(list_kasir_stock))
+        .route("/transactions", get(list_transactions).post(create_batch_tx))
+        .route("/kasir/sale", post(create_kasir_sale))
+        .route("/users", get(list_users).post(create_user));
+
+    let app = Router::new()
+        .nest("/api", api)
+        .nest_service("/", ServeDir::new("static"))
+        .layer(CorsLayer::permissive())
+        .with_state(state);
+
+    let port = env::var("PORT").unwrap_or_else(|_| "8080".to_string());
+    let addr = format!("0.0.0.0:{}", port);
+    println!("FluxWMS Rust berjalan di http://{}", addr);
+
+    let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
+    axum::serve(listener, app).await.unwrap();
+}
+
+async fn init_db(pool: &PgPool) {
+    let schema = r#"
+        CREATE TABLE IF NOT EXISTS users (
+            id BIGSERIAL PRIMARY KEY,
+            name TEXT NOT NULL,
+            pin TEXT NOT NULL UNIQUE,
+            role TEXT NOT NULL,
+            permissions TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS skus (
+            code TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            default_unit TEXT NOT NULL,
+            pallet_cap BIGINT NOT NULL DEFAULT 1
+        );
+        CREATE TABLE IF NOT EXISTS bins (
+            code TEXT PRIMARY KEY,
+            zone TEXT NOT NULL,
+            rack_depth TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS rack_stock (
+            id BIGSERIAL PRIMARY KEY,
+            bin_code TEXT NOT NULL,
+            sku_code TEXT NOT NULL,
+            unit TEXT NOT NULL,
+            qty BIGINT NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL,
+            UNIQUE(bin_code, sku_code, unit)
+        );
+        CREATE TABLE IF NOT EXISTS kasir_stock (
+            sku_code TEXT PRIMARY KEY,
+            unit TEXT NOT NULL,
+            qty BIGINT NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS transactions (
+            id BIGSERIAL PRIMARY KEY,
+            tx_id TEXT NOT NULL,
+            tx_type TEXT NOT NULL,
+            ref_doc TEXT NOT NULL,
+            sku_code TEXT NOT NULL,
+            bin_code TEXT NOT NULL DEFAULT '',
+            unit TEXT NOT NULL,
+            qty BIGINT NOT NULL,
+            user_name TEXT NOT NULL,
+            note TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(tx_id, sku_code, bin_code, unit)
+        );
+    "#;
+    sqlx::raw_sql(schema)
+        .execute(pool)
+        .await
+        .expect("Gagal inisialisasi skema PostgreSQL");
+
+    let count: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users")
+        .fetch_one(pool)
+        .await
+        .unwrap_or((0,));
+
+    if count.0 == 0 {
+        let now = Utc::now().to_rfc3339();
+        let _ = sqlx::query(
+            "INSERT INTO users (name, pin, role, permissions) VALUES \
+            ('Admin Gudang', '1234', 'ADMIN', 'stok,inbound,picking,outbound,kasir,admin'), \
+            ('Operator Gudang', '1111', 'STAFF', 'stok,inbound,picking,outbound'), \
+            ('Kasir Toko', '2222', 'KASIR', 'stok,kasir') \
+            ON CONFLICT (pin) DO NOTHING",
+        )
+        .execute(pool)
+        .await;
+
+        let seed_skus = [
+            ("PBA0001", "Produk Balian 0001 - Cold", "PALLET", 40_i64),
+            ("PBA0002", "Produk Balian 0002 - Cold", "PALLET", 40_i64),
+            ("PBA0003", "Produk Balian 0003 - Dry", "CRT", 50_i64),
+            ("PBA0004", "Produk Balian 0004 - Dry", "KTN", 60_i64),
+            ("PBA0248", "Produk Balian 0248 - Kasir Ready", "PCS", 100_i64),
+        ];
+        for (code, name, unit, cap) in seed_skus {
+            let _ = sqlx::query(
+                "INSERT INTO skus (code, name, default_unit, pallet_cap) VALUES ($1, $2, $3, $4) ON CONFLICT (code) DO NOTHING",
+            )
+            .bind(code)
+            .bind(name)
+            .bind(unit)
+            .bind(cap)
+            .execute(pool)
+            .await;
+        }
+
+        let seed_bins = [
+            ("CS1-01-L01-A", "CS1", "A"),
+            ("CS1-01-L01-B", "CS1", "B"),
+            ("CS2-02-L01-A", "CS2", "A"),
+            ("DR1-01-L01-A", "DR1", "A"),
+            ("DR1-01-L01-B", "DR1", "B"),
+            ("DR2-03-L02-A", "DR2", "A"),
+        ];
+        for (code, zone, depth) in seed_bins {
+            let _ = sqlx::query(
+                "INSERT INTO bins (code, zone, rack_depth) VALUES ($1, $2, $3) ON CONFLICT (code) DO NOTHING",
+            )
+            .bind(code)
+            .bind(zone)
+            .bind(depth)
+            .execute(pool)
+            .await;
+        }
+
+        let _ = sqlx::query(
+            "INSERT INTO rack_stock (bin_code, sku_code, unit, qty, updated_at) VALUES \
+            ('CS1-01-L01-A', 'PBA0001', 'PALLET', 2, $1), \
+            ('DR1-01-L01-A', 'PBA0003', 'CRT', 25, $1) \
+            ON CONFLICT (bin_code, sku_code, unit) DO NOTHING",
+        )
+        .bind(&now)
+        .execute(pool)
+        .await;
+
+        let _ = sqlx::query(
+            "INSERT INTO kasir_stock (sku_code, unit, qty, updated_at) VALUES ('PBA0248', 'PCS', 30, $1) ON CONFLICT (sku_code) DO NOTHING",
+        )
+        .bind(&now)
+        .execute(pool)
+        .await;
+    }
+}
+
+async fn health() -> Json<ApiMsg> {
+    Json(ApiMsg {
+        ok: true,
+        message: "FluxWMS Rust (PostgreSQL) aktif".to_string(),
+    })
+}
+
+async fn login(
+    State(state): State<AppState>,
+    Json(payload): Json<LoginReq>,
+) -> Result<Json<User>, (StatusCode, Json<ApiMsg>)> {
+    let user = sqlx::query_as::<_, User>(
+        "SELECT id, name, pin, role, permissions FROM users WHERE pin = $1",
+    )
+    .bind(payload.pin.trim())
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiMsg {
+                ok: false,
+                message: e.to_string(),
+            }),
+        )
+    })?;
+
+    match user {
+        Some(u) => Ok(Json(u)),
+        None => Err((
+            StatusCode::UNAUTHORIZED,
+            Json(ApiMsg {
+                ok: false,
+                message: "PIN tidak ditemukan".to_string(),
+            }),
+        )),
+    }
+}
+
+async fn list_skus(State(state): State<AppState>) -> Json<Vec<Sku>> {
+    let rows = sqlx::query_as::<_, Sku>(
+        "SELECT code, name, default_unit, pallet_cap FROM skus ORDER BY code",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    Json(rows)
+}
+
+async fn list_bins(State(state): State<AppState>) -> Json<Vec<Bin>> {
+    let rows = sqlx::query_as::<_, Bin>("SELECT code, zone, rack_depth FROM bins ORDER BY code")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
+    Json(rows)
+}
+
+async fn list_stock(
+    State(state): State<AppState>,
+    Query(params): Query<StockQuery>,
+) -> Json<Vec<RackStockRow>> {
+    let q = params.q.unwrap_or_default().trim().to_lowercase();
+    let like = format!("%{}%", q);
+    let rows = sqlx::query_as::<_, RackStockRow>(
+        r#"
+        SELECT r.id, r.bin_code, b.zone, b.rack_depth, r.sku_code, s.name AS sku_name, r.unit, r.qty, r.updated_at
+        FROM rack_stock r
+        JOIN bins b ON r.bin_code = b.code
+        JOIN skus s ON r.sku_code = s.code
+        WHERE r.qty > 0 AND (LOWER(r.sku_code) LIKE $1 OR LOWER(s.name) LIKE $1 OR LOWER(r.bin_code) LIKE $1)
+        ORDER BY r.bin_code, r.sku_code
+        "#,
+    )
+    .bind(&like)
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    Json(rows)
+}
+
+async fn list_kasir_stock(State(state): State<AppState>) -> Json<Vec<KasirStockRow>> {
+    let rows = sqlx::query_as::<_, KasirStockRow>(
+        r#"
+        SELECT k.sku_code, s.name AS sku_name, k.unit, k.qty, k.updated_at
+        FROM kasir_stock k
+        JOIN skus s ON k.sku_code = s.code
+        WHERE k.qty > 0
+        ORDER BY k.sku_code
+        "#,
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    Json(rows)
+}
+
+async fn list_transactions(State(state): State<AppState>) -> Json<Vec<TxLog>> {
+    let rows = sqlx::query_as::<_, TxLog>(
+        "SELECT tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at FROM transactions ORDER BY id DESC LIMIT 50",
+    )
+    .fetch_all(&state.pool)
+    .await
+    .unwrap_or_default();
+    Json(rows)
+}
+
+async fn create_batch_tx(
+    State(state): State<AppState>,
+    Json(req): Json<BatchTxReq>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    if req.items.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiMsg {
+                ok: false,
+                message: "Item tidak boleh kosong".to_string(),
+            }),
+        ));
+    }
+    let tx_id = if req.tx_id.trim().is_empty() {
+        Uuid::new_v4().to_string()
+    } else {
+        req.tx_id.clone()
+    };
+    let now = Utc::now().to_rfc3339();
+    let note = req.note.unwrap_or_default();
+
+    let mut db_tx = state.pool.begin().await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiMsg {
+                ok: false,
+                message: e.to_string(),
+            }),
+        )
+    })?;
+
+    let existing: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transactions WHERE tx_id = $1")
+        .bind(&tx_id)
+        .fetch_one(&mut *db_tx)
+        .await
+        .unwrap_or((0,));
+    if existing.0 > 0 {
+        return Ok(Json(ApiMsg {
+            ok: true,
+            message: "Transaksi sudah pernah tercatat (idempoten)".to_string(),
+        }));
+    }
+
+    for item in &req.items {
+        if item.qty <= 0 {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(ApiMsg {
+                    ok: false,
+                    message: "Qty harus lebih dari 0".to_string(),
+                }),
+            ));
+        }
+        let bin = item.bin_code.clone().unwrap_or_default();
+
+        if req.tx_type == "INBOUND" {
+            sqlx::query(
+                r#"
+                INSERT INTO rack_stock (bin_code, sku_code, unit, qty, updated_at)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT(bin_code, sku_code, unit)
+                DO UPDATE SET qty = rack_stock.qty + EXCLUDED.qty, updated_at = EXCLUDED.updated_at
+                "#,
+            )
+            .bind(&bin)
+            .bind(&item.sku_code)
+            .bind(&item.unit)
+            .bind(item.qty)
+            .bind(&now)
+            .execute(&mut *db_tx)
+            .await
+            .map_err(|e| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(ApiMsg {
+                        ok: false,
+                        message: e.to_string(),
+                    }),
+                )
+            })?;
+        } else {
+            let current: Option<(i64,)> = sqlx::query_as(
+                "SELECT qty FROM rack_stock WHERE bin_code = $1 AND sku_code = $2 AND unit = $3",
+            )
+            .bind(&bin)
+            .bind(&item.sku_code)
+            .bind(&item.unit)
+            .fetch_optional(&mut *db_tx)
+            .await
+            .unwrap_or(None);
+
+            let avail = current.map(|c| c.0).unwrap_or(0);
+            if avail < item.qty {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    Json(ApiMsg {
+                        ok: false,
+                        message: format!(
+                            "Stok {} di {} tidak cukup (tersedia: {})",
+                            item.sku_code, bin, avail
+                        ),
+                    }),
+                ));
+            }
+
+            sqlx::query("UPDATE rack_stock SET qty = qty - $1, updated_at = $2 WHERE bin_code = $3 AND sku_code = $4 AND unit = $5")
+                .bind(item.qty)
+                .bind(&now)
+                .bind(&bin)
+                .bind(&item.sku_code)
+                .bind(&item.unit)
+                .execute(&mut *db_tx)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+
+            if req.tx_type == "KASIR_TRANSFER" {
+                sqlx::query(
+                    r#"
+                    INSERT INTO kasir_stock (sku_code, unit, qty, updated_at)
+                    VALUES ($1, $2, $3, $4)
+                    ON CONFLICT(sku_code)
+                    DO UPDATE SET qty = kasir_stock.qty + EXCLUDED.qty, unit = EXCLUDED.unit, updated_at = EXCLUDED.updated_at
+                    "#,
+                )
+                .bind(&item.sku_code)
+                .bind(&item.unit)
+                .bind(item.qty)
+                .bind(&now)
+                .execute(&mut *db_tx)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+            }
+        }
+
+        sqlx::query(
+            "INSERT INTO transactions (tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+        )
+        .bind(&tx_id)
+        .bind(&req.tx_type)
+        .bind(&req.ref_doc)
+        .bind(&item.sku_code)
+        .bind(&bin)
+        .bind(&item.unit)
+        .bind(item.qty)
+        .bind(&req.user_name)
+        .bind(&note)
+        .bind(&now)
+        .execute(&mut *db_tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+    }
+
+    db_tx.commit().await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiMsg {
+                ok: false,
+                message: e.to_string(),
+            }),
+        )
+    })?;
+
+    Ok(Json(ApiMsg {
+        ok: true,
+        message: "Transaksi berhasil disimpan".to_string(),
+    }))
+}
+
+async fn create_kasir_sale(
+    State(state): State<AppState>,
+    Json(req): Json<KasirSaleReq>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    if req.items.is_empty() {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(ApiMsg {
+                ok: false,
+                message: "Keranjang kasir kosong".to_string(),
+            }),
+        ));
+    }
+    let tx_id = if req.tx_id.trim().is_empty() {
+        Uuid::new_v4().to_string()
+    } else {
+        req.tx_id.clone()
+    };
+    let now = Utc::now().to_rfc3339();
+    let note = req.note.unwrap_or_default();
+
+    let mut db_tx = state.pool.begin().await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiMsg {
+                ok: false,
+                message: e.to_string(),
+            }),
+        )
+    })?;
+
+    let existing: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transactions WHERE tx_id = $1")
+        .bind(&tx_id)
+        .fetch_one(&mut *db_tx)
+        .await
+        .unwrap_or((0,));
+    if existing.0 > 0 {
+        return Ok(Json(ApiMsg {
+            ok: true,
+            message: "Penjualan sudah tercatat".to_string(),
+        }));
+    }
+
+    for item in &req.items {
+        let current: Option<(i64,)> =
+            sqlx::query_as("SELECT qty FROM kasir_stock WHERE sku_code = $1")
+                .bind(&item.sku_code)
+                .fetch_optional(&mut *db_tx)
+                .await
+                .unwrap_or(None);
+
+        let avail = current.map(|c| c.0).unwrap_or(0);
+        if avail < item.qty {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                Json(ApiMsg {
+                    ok: false,
+                    message: format!(
+                        "Stok Kasir {} tidak cukup (tersedia: {})",
+                        item.sku_code, avail
+                    ),
+                }),
+            ));
+        }
+
+        sqlx::query("UPDATE kasir_stock SET qty = qty - $1, updated_at = $2 WHERE sku_code = $3")
+            .bind(item.qty)
+            .bind(&now)
+            .bind(&item.sku_code)
+            .execute(&mut *db_tx)
+            .await
+            .map_err(|e| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    Json(ApiMsg {
+                        ok: false,
+                        message: e.to_string(),
+                    }),
+                )
+            })?;
+
+        sqlx::query(
+            "INSERT INTO transactions (tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at) VALUES ($1, 'KASIR_SALE', 'POS', $2, 'KASIR', $3, $4, $5, $6, $7)",
+        )
+        .bind(&tx_id)
+        .bind(&item.sku_code)
+        .bind(&item.unit)
+        .bind(item.qty)
+        .bind(&req.user_name)
+        .bind(&note)
+        .bind(&now)
+        .execute(&mut *db_tx)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+    }
+
+    db_tx.commit().await.map_err(|e| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(ApiMsg {
+                ok: false,
+                message: e.to_string(),
+            }),
+        )
+    })?;
+
+    Ok(Json(ApiMsg {
+        ok: true,
+        message: "Penjualan Kasir berhasil".to_string(),
+    }))
+}
+
+async fn list_users(State(state): State<AppState>) -> Json<Vec<User>> {
+    let rows =
+        sqlx::query_as::<_, User>("SELECT id, name, pin, role, permissions FROM users ORDER BY id")
+            .fetch_all(&state.pool)
+            .await
+            .unwrap_or_default();
+    Json(rows)
+}
+
+async fn create_user(
+    State(state): State<AppState>,
+    Json(req): Json<CreateUserReq>,
+) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
+    sqlx::query("INSERT INTO users (name, pin, role, permissions) VALUES ($1, $2, $3, $4)")
+        .bind(req.name.trim())
+        .bind(req.pin.trim())
+        .bind(req.role.trim())
+        .bind(req.permissions.trim())
+        .execute(&state.pool)
+        .await
+        .map_err(|e| {
+            (
+                StatusCode::BAD_REQUEST,
+                Json(ApiMsg {
+                    ok: false,
+                    message: e.to_string(),
+                }),
+            )
+        })?;
+
+    Ok(Json(ApiMsg {
+        ok: true,
+        message: "User berhasil ditambahkan".to_string(),
+    }))
+}
