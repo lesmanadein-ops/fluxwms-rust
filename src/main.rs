@@ -1,4 +1,3 @@
-```rust
 use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
@@ -981,4 +980,3 @@ async fn export_transactions_csv(State(state): State<AppState>) -> impl IntoResp
     );
     (headers, out)
 }
-```
