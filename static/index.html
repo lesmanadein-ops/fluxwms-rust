@@ -4278,6 +4278,17 @@ setInterval(()=>{try{if(CUR&&$('modal').classList.contains('hide'))backupCheck()
 
 /* ===== MODUL PRINT / CETAK TERPADU ===== */
 let prTab='bin', prFilter='ALL', prDocId='', prCodeType='C128';
+const PR_CFG_KEY='flux_print_cfg';
+let prCfg=(()=>{try{const c=JSON.parse(localStorage.getItem(PR_CFG_KEY)||'{}');return {layout:c.layout||'horiz',w:Number(c.w)||105,h:Number(c.h)||32,font:Number(c.font)||18,code:Number(c.code)||54,arrow:c.arrow||'down',showMeta:c.showMeta===true};}catch(e){return {layout:'horiz',w:105,h:32,font:18,code:54,arrow:'down',showMeta:false};}})();
+function savePrCfg(){try{localStorage.setItem(PR_CFG_KEY,JSON.stringify(prCfg));}catch(e){}}
+function setPrPreset(layout,w,h,font,code,arrow,showMeta){
+  prCfg={layout,w,h,font,code,arrow,showMeta};savePrCfg();renderPrint();
+}
+function prArrowSvg(dir,sz){
+  if(dir==='none')return '';
+  const rot=dir==='up'?'transform:rotate(180deg);':'';
+  return `<svg viewBox="0 0 24 24" style="width:${sz}px;height:${sz}px;flex-shrink:0;${rot}" fill="#000"><path d="M9 3h6v10h4l-7 8-7-8h4z"/></svg>`;
+}
 
 // Barcode Code128B SVG generator (tanpa library eksternal, bisa discan kamera)
 const _C128=["11011001100","11001101100","11001100110","10010011000","10010001100","10001001100","10011001000","10011000100","10001100100","11001001000","11001000100","11000100100","10110011100","10011011100","10011001110","10111001100","10011101100","10011100110","11001110010","11001011100","11001001110","11011100100","11001110100","11101101110","11101001100","11100101100","11100100110","11101100100","11100110100","11100110010","11011011000","11011000110","11000110110","10100011000","10001011000","10001000110","10110001000","10001101000","10001100010","11010001000","11000101000","11000100010","10110111000","10110001110","10001101110","10111011000","10111000110","10001110110","11101110110","11010001110","11000101110","11011101000","11011100010","11011101110","11101011000","11101000110","11100010110","11101101000","11101100010","11100011010","11101111010","11001000010","11110001010","10100110000","10100001100","10010110000","10010000110","10000101100","10000100110","10110010000","10110000100","10011010000","10011000010","10000110100","10000110010","11000010010","11001010000","11110111010","11000010100","10001111010","10100111100","10010111100","10010011110","10111100100","10011110100","10011110010","11110100100","11110010100","11110010010","11011011110","11011110110","11110110110","10101111000","10100011110","10001011110","10111101000","10111100010","11110101000","11110100010","10111011110","10111101110","11101011110","11110101110","11010000100","11010010000","11010011100","1100011101011"];
@@ -4325,10 +4336,11 @@ function svgQR(text,size=84){
   }
   return svgBarcode(s,38);
 }
-function renderCode(text,h=38){
-  if(prCodeType==='QR')return svgQR(text,h>34?88:64);
-  if(prCodeType==='C39')return svgCode39(text,h);
-  return svgBarcode(text,h);
+function renderCode(text,h=38,customSz){
+  const qsz=customSz||prCfg.code||64;
+  if(prCodeType==='QR')return svgQR(text,qsz);
+  if(prCodeType==='C39')return svgCode39(text,Math.min(60,Math.max(22,Math.round(qsz*0.65))));
+  return svgBarcode(text,Math.min(60,Math.max(22,Math.round(qsz*0.65))));
 }
 
 function renderPrint(){
@@ -4349,11 +4361,39 @@ function renderPrint(){
         </div>
       </div>
       ${tabsHtml(k=>`prTab='${k}';prFilter='ALL';prDocId='';renderPrint()`,tabs,prTab)}
-      <div class="bg-white rounded-2xl border p-2.5 flex flex-wrap gap-1.5 items-center text-xs">
-        <span class="font-bold">Jenis Kode:</span>
-        <button onclick="prCodeType='C128';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='C128'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">Barcode 128</button>
-        <button onclick="prCodeType='C39';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='C39'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">Barcode 39</button>
-        <button onclick="prCodeType='QR';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='QR'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">QR Code</button>
+      <div class="bg-white rounded-2xl border p-2.5 space-y-2 text-xs">
+        <div class="flex flex-wrap gap-1.5 items-center">
+          <span class="font-bold">Jenis Kode:</span>
+          <button onclick="prCodeType='C128';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='C128'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">Barcode 128</button>
+          <button onclick="prCodeType='C39';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='C39'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">Barcode 39</button>
+          <button onclick="prCodeType='QR';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='QR'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">QR Code</button>
+        </div>
+        ${['bin','pallet','sku'].includes(prTab)?`
+        <div class="border-t pt-2 space-y-2">
+          <div class="flex flex-wrap gap-1.5 items-center">
+            <span class="font-bold">Preset:</span>
+            <button onclick="setPrPreset('horiz',105,32,18,54,'down',false)" class="px-2 py-1 rounded-lg font-bold border ${prCfg.layout==='horiz'&&prCfg.w===105?'bg-blue-600 text-white border-blue-600':'bg-slate-50 text-slate-700'}">Balok Rak (105×32mm)</button>
+            <button onclick="setPrPreset('horiz',80,25,15,44,'down',false)" class="px-2 py-1 rounded-lg font-bold border ${prCfg.layout==='horiz'&&prCfg.w===80?'bg-blue-600 text-white border-blue-600':'bg-slate-50 text-slate-700'}">Rak Kecil (80×25mm)</button>
+            <button onclick="setPrPreset('vert',62,48,14,68,'none',true)" class="px-2 py-1 rounded-lg font-bold border ${prCfg.layout==='vert'?'bg-blue-600 text-white border-blue-600':'bg-slate-50 text-slate-700'}">Kartu Vertikal</button>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5">
+            <div><label class="text-[10px] text-slate-500 font-bold">Lebar (mm)</label><input type="number" min="30" max="200" value="${prCfg.w}" oninput="prCfg.w=Math.max(30,Number(this.value)||100);savePrCfg();renderPrintBody()" class="w-full px-2 py-1 rounded border mono text-xs"></div>
+            <div><label class="text-[10px] text-slate-500 font-bold">Tinggi (mm)</label><input type="number" min="15" max="150" value="${prCfg.h}" oninput="prCfg.h=Math.max(15,Number(this.value)||30);savePrCfg();renderPrintBody()" class="w-full px-2 py-1 rounded border mono text-xs"></div>
+            <div><label class="text-[10px] text-slate-500 font-bold">Teks (px)</label><input type="number" min="10" max="40" value="${prCfg.font}" oninput="prCfg.font=Math.max(10,Number(this.value)||16);savePrCfg();renderPrintBody()" class="w-full px-2 py-1 rounded border mono text-xs"></div>
+            <div><label class="text-[10px] text-slate-500 font-bold">QR/Bar (px)</label><input type="number" min="24" max="140" value="${prCfg.code}" oninput="prCfg.code=Math.max(24,Number(this.value)||54);savePrCfg();renderPrintBody()" class="w-full px-2 py-1 rounded border mono text-xs"></div>
+          </div>
+          <div class="flex flex-wrap gap-1.5 items-center">
+            <span class="font-bold">Tata Letak:</span>
+            <button onclick="prCfg.layout='horiz';savePrCfg();renderPrint()" class="px-2 py-1 rounded-lg font-bold ${prCfg.layout==='horiz'?'bg-slate-800 text-white':'bg-slate-100 text-slate-700'}">Horizontal (Kiri-Kanan)</button>
+            <button onclick="prCfg.layout='vert';savePrCfg();renderPrint()" class="px-2 py-1 rounded-lg font-bold ${prCfg.layout==='vert'?'bg-slate-800 text-white':'bg-slate-100 text-slate-700'}">Vertikal (Atas-Bawah)</button>
+            <span class="font-bold ml-1">Panah:</span>
+            <button onclick="prCfg.arrow='down';savePrCfg();renderPrint()" class="px-2 py-1 rounded-lg font-bold ${prCfg.arrow==='down'?'bg-amber-600 text-white':'bg-slate-100 text-slate-700'}">⬇ Bawah</button>
+            <button onclick="prCfg.arrow='up';savePrCfg();renderPrint()" class="px-2 py-1 rounded-lg font-bold ${prCfg.arrow==='up'?'bg-amber-600 text-white':'bg-slate-100 text-slate-700'}">⬆ Atas</button>
+            <button onclick="prCfg.arrow='auto';savePrCfg();renderPrint()" class="px-2 py-1 rounded-lg font-bold ${prCfg.arrow==='auto'?'bg-amber-600 text-white':'bg-slate-100 text-slate-700'}">Auto (L1⬇/L2⬆)</button>
+            <button onclick="prCfg.arrow='none';savePrCfg();renderPrint()" class="px-2 py-1 rounded-lg font-bold ${prCfg.arrow==='none'?'bg-amber-600 text-white':'bg-slate-100 text-slate-700'}">Tanpa</button>
+            <label class="flex items-center gap-1 ml-1 font-bold"><input type="checkbox" ${prCfg.showMeta?'checked':''} onchange="prCfg.showMeta=this.checked;savePrCfg();renderPrintBody()"> Info Detail</label>
+          </div>
+        </div>`:''}
       </div>
       <div id="prControls" class="bg-white rounded-2xl border p-3"></div>
     </div>
@@ -4374,6 +4414,32 @@ function openPrintTab(){
   w.document.close();
 }
 
+
+function labelCardHtml(code,title,sub,level){
+  const arrowDir=prCfg.arrow==='auto'?(Number(level)>1?'up':'down'):prCfg.arrow;
+  const arrowSvg=prArrowSvg(arrowDir,Math.max(20,Math.round(prCfg.code*0.65)));
+  const boxStyle=`width:${prCfg.w}mm;min-height:${prCfg.h}mm;border:1.5px solid #000;background:#fff;color:#000;padding:4px 8px;break-inside:avoid;page-break-inside:avoid;box-sizing:border-box;`;
+  if(prCfg.layout==='horiz'){
+    return `<div class="pr-card" style="${boxStyle}display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left">
+      <div style="flex:1;min-width:0">
+        ${prCfg.showMeta&&title?`<div style="font-size:9px;font-weight:700;color:#475569;text-transform:uppercase">${escH(title)}</div>`:''}
+        <div class="mono" style="font-size:${prCfg.font}px;font-weight:800;line-height:1.15;word-break:break-word">${escH(code)}</div>
+        ${prCfg.showMeta&&sub?`<div style="font-size:9px;color:#475569;margin-top:2px">${escH(sub)}</div>`:''}
+      </div>
+      <div style="display:flex;align-items:center;gap:4px;flex-shrink:0">
+        <div>${renderCode(code,prCfg.code,prCfg.code)}</div>
+        ${arrowSvg}
+      </div>
+    </div>`;
+  }
+  return `<div class="pr-card" style="${boxStyle}display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center">
+    ${prCfg.showMeta&&title?`<div style="font-size:9px;font-weight:700;color:#475569;text-transform:uppercase">${escH(title)}</div>`:''}
+    <div class="mono" style="font-size:${prCfg.font}px;font-weight:800;margin:2px 0">${escH(code)}</div>
+    <div style="display:flex;align-items:center;justify-content:center;gap:6px">${renderCode(code,prCfg.code,prCfg.code)}${arrowSvg}</div>
+    ${prCfg.showMeta&&sub?`<div style="font-size:9px;color:#475569;margin-top:2px">${escH(sub)}</div>`:''}
+  </div>`;
+}
+
 function renderPrintBody(){
   const ctrl=$('prControls'), sheet=$('printSheet');
   if(!ctrl||!sheet)return;
@@ -4383,14 +4449,9 @@ function renderPrintBody(){
     const zones=['ALL',...new Set((DB.bins||[]).map(b=>b.zone))];
     ctrl.innerHTML=`<div class="flex flex-wrap gap-1.5 items-center"><span class="text-xs font-bold">Zona:</span>${zones.map(z=>`<button onclick="prFilter='${z}';renderPrintBody()" class="px-2.5 py-1 rounded-lg text-xs font-bold ${prFilter===z?'bg-blue-600 text-white':'bg-slate-100 text-slate-700'}">${z==='ALL'?'Semua':z}</button>`).join('')}</div>`;
     const list=(DB.bins||[]).filter(b=>prFilter==='ALL'||b.zone===prFilter).sort((a,b)=>a.id.localeCompare(b.id));
-    sheet.innerHTML=`<div class="text-xs font-bold mb-2">Label Barcode Bin (${list.length} bin) • ${nowStr}</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">
-        ${list.map(b=>`<div class="pr-card border-2 border-slate-800 rounded-xl p-2.5 text-center">
-          <div class="text-[10px] font-bold uppercase text-slate-500">ZONA ${escH(b.zone)} • ${b.position==='FRONT'?'DEPAN (-A)':b.position==='BACK'?'BELAKANG (-B)':escH(b.binType)}</div>
-          <div class="mono text-sm font-extrabold my-1">${escH(b.id)}</div>
-          ${renderCode(b.id,36)}
-          <div class="text-[9px] text-slate-500 mt-1">Max ${fmt(b.maxQty)} • ${fmt(b.maxW)} kg</div>
-        </div>`).join('')}
+    sheet.innerHTML=`<div class="text-xs font-bold mb-2 no-print">Preview Label Bin (${list.length} bin • ${prCfg.w}×${prCfg.h} mm)</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${list.map(b=>labelCardHtml(b.id,`ZONA ${b.zone} • ${b.position==='FRONT'?'DEPAN (-A)':b.position==='BACK'?'BELAKANG (-B)':b.binType}`,`Max ${fmt(b.maxQty)} • ${fmt(b.maxW)} kg`,b.level)).join('')}
       </div>`;
   }
   else if(prTab==='pallet'){
@@ -4401,15 +4462,9 @@ function renderPrintBody(){
       <button onclick="prFilter='Available';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='Available'?'bg-blue-600 text-white':'bg-slate-100'}">Kosong</button>
     </div>`;
     const filtered=list.filter(p=>prFilter==='ALL'||(p.status||'Available')===prFilter);
-    sheet.innerHTML=filtered.length?`<div class="text-xs font-bold mb-2">Label Barcode Pallet (${filtered.length}) • ${nowStr}</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">
-        ${filtered.map(p=>`<div class="pr-card border-2 border-slate-800 rounded-xl p-2.5 text-center">
-          <div class="text-[10px] font-bold uppercase text-slate-500">BALIAN PALLET ID</div>
-          <div class="mono text-base font-extrabold my-1">${escH(p.id)}</div>
-          ${renderCode(p.id,40)}
-          <div class="text-[10px] mt-1 font-semibold">${p.sku?`${escH(p.sku)} • ${fmt(p.qty)} ${escH(p.unit||'')}`:'Kosong / Available'}</div>
-          ${p.bin?`<div class="text-[9px] mono text-slate-500">Bin: ${escH(p.bin)}</div>`:''}
-        </div>`).join('')}
+    sheet.innerHTML=filtered.length?`<div class="text-xs font-bold mb-2 no-print">Preview Label Pallet (${filtered.length} • ${prCfg.w}×${prCfg.h} mm)</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${filtered.map(p=>labelCardHtml(p.id,'BALIAN PALLET ID',p.sku?`${p.sku} • ${fmt(p.qty)} ${p.unit||''}${p.bin?' @ '+p.bin:''}`:'Kosong / Available',1)).join('')}
       </div>`:'<div class="text-xs text-slate-500 p-4 text-center">Belum ada Master Pallet. Buat dulu di Master → Master Pallet.</div>';
   }
   else if(prTab==='sku'){
@@ -4420,15 +4475,9 @@ function renderPrintBody(){
       <button onclick="prFilter='DEP';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='DEP'?'bg-blue-600 text-white':'bg-slate-100'}">Deposit</button>
     </div>`;
     const list=entries.filter(([_,p])=>prFilter==='ALL'||p.type===prFilter);
-    sheet.innerHTML=`<div class="text-xs font-bold mb-2">Label Barcode Master SKU (${list.length}) • ${nowStr}</div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px">
-        ${list.map(([code,p])=>`<div class="pr-card border-2 border-slate-800 rounded-xl p-2.5 text-center">
-          <div class="text-[10px] font-bold text-slate-500">${escH(p.type)} • ZONA ${escH(p.zone)}</div>
-          <div class="mono text-sm font-extrabold">${escH(code)}</div>
-          <div class="text-[11px] font-bold my-0.5">${escH(p.n)}</div>
-          ${renderCode(code,36)}
-          <div class="text-[9px] text-slate-500 mt-1">Unit: ${escH(p.unit)} • ${p.kg} kg</div>
-        </div>`).join('')}
+    sheet.innerHTML=`<div class="text-xs font-bold mb-2 no-print">Preview Label SKU (${list.length} • ${prCfg.w}×${prCfg.h} mm)</div>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${list.map(([code,p])=>labelCardHtml(code,p.n,`${p.type} • Zona ${p.zone} • ${p.unit}`,1)).join('')}
       </div>`;
   }
   else if(prTab==='po'){
