@@ -9,6 +9,7 @@ try{if(localStorage.getItem("flux_theme")==="dark")document.documentElement.setA
 <title>Flux WMS — BALIAN (Double-Deep)</title>
 <script src="https://cdn.tailwindcss.com"></script>
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&amp;family=JetBrains+Mono:wght@700&amp;display=swap" rel="stylesheet">
 <style data-keep>
 body{font-family:Inter,system-ui,sans-serif;margin:0;background:#f1f5f9;color:#1e293b}
@@ -4276,7 +4277,7 @@ setInterval(()=>{try{if(CUR&&$('modal').classList.contains('hide'))backupCheck()
 
 
 /* ===== MODUL PRINT / CETAK TERPADU ===== */
-let prTab='bin', prFilter='ALL', prDocId='';
+let prTab='bin', prFilter='ALL', prDocId='', prCodeType='C128';
 
 // Barcode Code128B SVG generator (tanpa library eksternal, bisa discan kamera)
 const _C128=["11011001100","11001101100","11001100110","10010011000","10010001100","10001001100","10011001000","10011000100","10001100100","11001001000","11001000100","11000100100","10110011100","10011011100","10011001110","10111001100","10011101100","10011100110","11001110010","11001011100","11001001110","11011100100","11001110100","11101101110","11101001100","11100101100","11100100110","11101100100","11100110100","11100110010","11011011000","11011000110","11000110110","10100011000","10001011000","10001000110","10110001000","10001101000","10001100010","11010001000","11000101000","11000100010","10110111000","10110001110","10001101110","10111011000","10111000110","10001110110","11101110110","11010001110","11000101110","11011101000","11011100010","11011101110","11101011000","11101000110","11100010110","11101101000","11101100010","11100011010","11101111010","11001000010","11110001010","10100110000","10100001100","10010110000","10010000110","10000101100","10000100110","10110010000","10110000100","10011010000","10011000010","10000110100","10000110010","11000010010","11001010000","11110111010","11000010100","10001111010","10100111100","10010111100","10010011110","10111100100","10011110100","10011110010","11110100100","11110010100","11110010010","11011011110","11011110110","11110110110","10101111000","10100011110","10001011110","10111101000","10111100010","11110101000","11110100010","10111011110","10111101110","11101011110","11110101110","11010000100","11010010000","11010011100","1100011101011"];
@@ -4297,6 +4298,39 @@ function svgBarcode(text,h=38){
   return `<svg viewBox="0 0 ${x+4} ${h}" style="width:100%;max-width:220px;height:${h}px;background:#fff;padding:2px">${rects}</svg>`;
 }
 
+
+const _C39={'0':'nnnwwnwnn','1':'wnnwnnnnw','2':'nnwwnnnnw','3':'wnwwnnnnn','4':'nnnwwnnnw','5':'wnnwwnnnn','6':'nnwwwnnnn','7':'nnnwnnwnw','8':'wnnwnnwnn','9':'nnwwnnwnn','A':'wnnnnwnnw','B':'nnwnnwnnw','C':'wnwnnwnnn','D':'nnnnwwnnw','E':'wnnnwwnnn','F':'nnwnwwnnn','G':'nnnnnwwnw','H':'wnnnnwwnn','I':'nnwnnwwnn','J':'nnnnwwwnn','K':'wnnnnnnww','L':'nnwnnnnww','M':'wnwnnnnwn','N':'nnnnwnnww','O':'wnnnwnnwn','P':'nnwnwnnwn','Q':'nnnnnnwww','R':'wnnnnnwwn','S':'nnwnnnwwn','T':'nnnnwnwwn','U':'wwnnnnnnw','V':'nwwnnnnnw','W':'wwwnnnnnn','X':'nwnnwnnnw','Y':'wwnnwnnnn','Z':'nwwnwnnnn','-':'nwnnnnwnw','.':'wwnnnnwnn',' ':'nwwnnnwnn','$':'nwnwnwnnn','/':'nwnwnnnwn','+':'nwnnnwnwn','%':'nnnwnwnwn','*':'nwnnwnwnn'};
+function svgCode39(text,h=38){
+  const s='*'+String(text||'').trim().toUpperCase().replace(/[^0-9A-Z\-. $/+%]/g,'-')+'*';
+  let x=4,rects='';
+  for(let i=0;i<s.length;i++){
+    const pat=_C39[s[i]]||_C39['-'];
+    for(let j=0;j<9;j++){
+      const w=pat[j]==='w'?3:1;
+      if(j%2===0)rects+=`<rect x="${x}" y="0" width="${w}" height="${h}" fill="#000"/>`;
+      x+=w;
+    }
+    x+=1;
+  }
+  return `<svg viewBox="0 0 ${x+4} ${h}" style="width:100%;max-width:220px;height:${h}px;background:#fff;padding:2px">${rects}</svg>`;
+}
+function svgQR(text,size=84){
+  const s=String(text||'').trim();if(!s)return '';
+  if(typeof qrcode==='function'){
+    try{
+      const qr=qrcode(0,'M');qr.addData(s);qr.make();
+      const raw=qr.createSvgTag({cellSize:4,margin:2,scalable:true});
+      return raw.replace('<svg ',`<svg style="width:${size}px;height:${size}px;margin:0 auto;display:block;background:#fff" `);
+    }catch(e){console.warn('QR error',e);}
+  }
+  return svgBarcode(s,38);
+}
+function renderCode(text,h=38){
+  if(prCodeType==='QR')return svgQR(text,h>34?88:64);
+  if(prCodeType==='C39')return svgCode39(text,h);
+  return svgBarcode(text,h);
+}
+
 function renderPrint(){
   const tabs=[
     ['bin','Label Bin'],['pallet','Label Pallet'],['sku','Label SKU'],
@@ -4315,6 +4349,12 @@ function renderPrint(){
         </div>
       </div>
       ${tabsHtml(k=>`prTab='${k}';prFilter='ALL';prDocId='';renderPrint()`,tabs,prTab)}
+      <div class="bg-white rounded-2xl border p-2.5 flex flex-wrap gap-1.5 items-center text-xs">
+        <span class="font-bold">Jenis Kode:</span>
+        <button onclick="prCodeType='C128';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='C128'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">Barcode 128</button>
+        <button onclick="prCodeType='C39';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='C39'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">Barcode 39</button>
+        <button onclick="prCodeType='QR';renderPrint()" class="px-2.5 py-1 rounded-lg font-bold ${prCodeType==='QR'?'bg-emerald-600 text-white':'bg-slate-100 text-slate-700'}">QR Code</button>
+      </div>
       <div id="prControls" class="bg-white rounded-2xl border p-3"></div>
     </div>
     <div id="printSheet" class="mt-3 bg-white rounded-2xl border p-4 text-slate-900" style="display:block"></div>
@@ -4348,7 +4388,7 @@ function renderPrintBody(){
         ${list.map(b=>`<div class="pr-card border-2 border-slate-800 rounded-xl p-2.5 text-center">
           <div class="text-[10px] font-bold uppercase text-slate-500">ZONA ${escH(b.zone)} • ${b.position==='FRONT'?'DEPAN (-A)':b.position==='BACK'?'BELAKANG (-B)':escH(b.binType)}</div>
           <div class="mono text-sm font-extrabold my-1">${escH(b.id)}</div>
-          ${svgBarcode(b.id,36)}
+          ${renderCode(b.id,36)}
           <div class="text-[9px] text-slate-500 mt-1">Max ${fmt(b.maxQty)} • ${fmt(b.maxW)} kg</div>
         </div>`).join('')}
       </div>`;
@@ -4366,7 +4406,7 @@ function renderPrintBody(){
         ${filtered.map(p=>`<div class="pr-card border-2 border-slate-800 rounded-xl p-2.5 text-center">
           <div class="text-[10px] font-bold uppercase text-slate-500">BALIAN PALLET ID</div>
           <div class="mono text-base font-extrabold my-1">${escH(p.id)}</div>
-          ${svgBarcode(p.id,40)}
+          ${renderCode(p.id,40)}
           <div class="text-[10px] mt-1 font-semibold">${p.sku?`${escH(p.sku)} • ${fmt(p.qty)} ${escH(p.unit||'')}`:'Kosong / Available'}</div>
           ${p.bin?`<div class="text-[9px] mono text-slate-500">Bin: ${escH(p.bin)}</div>`:''}
         </div>`).join('')}
@@ -4386,7 +4426,7 @@ function renderPrintBody(){
           <div class="text-[10px] font-bold text-slate-500">${escH(p.type)} • ZONA ${escH(p.zone)}</div>
           <div class="mono text-sm font-extrabold">${escH(code)}</div>
           <div class="text-[11px] font-bold my-0.5">${escH(p.n)}</div>
-          ${svgBarcode(code,36)}
+          ${renderCode(code,36)}
           <div class="text-[9px] text-slate-500 mt-1">Unit: ${escH(p.unit)} • ${p.kg} kg</div>
         </div>`).join('')}
       </div>`;
@@ -4402,7 +4442,7 @@ function renderPrintBody(){
       const g=sel.d;
       sheet.innerHTML=`<div class="flex justify-between items-start border-b-2 border-slate-800 pb-2 mb-3">
         <div><div class="text-base font-extrabold">BUKTI PENERIMAAN BARANG (GRN)</div><div class="text-xs">BALIAN Warehouse • Double-Deep WMS</div></div>
-        <div class="text-right"><div class="mono text-sm font-extrabold">${escH(g.no)}</div>${svgBarcode(g.no,28)}</div>
+        <div class="text-right"><div class="mono text-sm font-extrabold">${escH(g.no)}</div>${renderCode(g.no,28)}</div>
       </div>
       <div class="grid grid-cols-2 gap-2 text-xs mb-3">
         <div><b>Supplier:</b> ${escH(g.supplier)}<br><b>No. PO:</b> ${escH(g.po||'-')}</div>
@@ -4421,7 +4461,7 @@ function renderPrintBody(){
       const p=sel.d;
       sheet.innerHTML=`<div class="flex justify-between items-start border-b-2 border-slate-800 pb-2 mb-3">
         <div><div class="text-base font-extrabold">PURCHASE ORDER (PO)</div><div class="text-xs">BALIAN Warehouse</div></div>
-        <div class="text-right"><div class="mono text-sm font-extrabold">${escH(p.no)}</div>${svgBarcode(p.no,28)}</div>
+        <div class="text-right"><div class="mono text-sm font-extrabold">${escH(p.no)}</div>${renderCode(p.no,28)}</div>
       </div>
       <div class="text-xs mb-3"><b>Supplier:</b> ${escH(p.supplier)} • <b>ETA:</b> ${escH(p.eta||'-')} • <b>Status:</b> ${escH(p.status)}</div>
       <table class="pr-tbl w-full border-collapse text-xs">
@@ -4442,7 +4482,7 @@ function renderPrintBody(){
     const pr=CAT[so.sku]||{};
     sheet.innerHTML=`<div class="flex justify-between items-start border-b-2 border-slate-800 pb-2 mb-3">
       <div><div class="text-base font-extrabold">${ship?'SURAT JALAN / PENGIRIMAN':'PICKING LIST & SALES ORDER'}</div><div class="text-xs">BALIAN Warehouse • Double-Deep WMS</div></div>
-      <div class="text-right"><div class="mono text-sm font-extrabold">${escH(so.no)}</div>${svgBarcode(so.no,28)}</div>
+      <div class="text-right"><div class="mono text-sm font-extrabold">${escH(so.no)}</div>${renderCode(so.no,28)}</div>
     </div>
     <div class="grid grid-cols-2 gap-2 text-xs mb-3">
       <div><b>Customer:</b> ${escH(so.cust)} (${escH(so.chan)})<br><b>Status:</b> ${escH(so.status)}</div>
