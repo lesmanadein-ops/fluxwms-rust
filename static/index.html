@@ -79,6 +79,21 @@ body #mnav .text-base{font-size:.95rem;line-height:1}
 body #mnav .text-\[8px\]{font-size:7.5px}
 body #modal>div:last-child{top:2rem!important}
 body #toast{bottom:3.6rem}
+
+/* ===== PRINT MODULE STYLES ===== */
+#printSheet{display:none}
+@media print{
+  body{background:#fff!important;color:#000!important;padding:0!important;margin:0!important;font-size:11px!important}
+  header,#nav,#mnav,#subnav,#toast,#modal,#scanModal,#loginModal,#dropdownMenu,.no-print{display:none!important}
+  #main{max-width:none!important;padding:0!important;margin:0!important}
+  .view:not(#v-cetak){display:none!important}
+  #v-cetak{display:block!important}
+  #v-cetak .no-print{display:none!important}
+  #printSheet{display:block!important;border:none!important;box-shadow:none!important;padding:0!important}
+  .pr-card{break-inside:avoid;page-break-inside:avoid}
+  table.pr-tbl th,table.pr-tbl td{border:1px solid #334155!important;padding:4px 6px!important}
+}
+
 /* ===== SUB-TAB SERAGAM ===== */
 .tabs{display:flex;gap:.3rem;overflow-x:auto;padding:.1rem 0 .2rem;scrollbar-width:none}
 .tabs::-webkit-scrollbar{display:none}
@@ -216,6 +231,7 @@ html[data-theme="dark"] .text-teal-700{color:rgb(114,212,202)}
   <section id="v-master" class="view hide"></section>
   <section id="v-riwayat" class="view slide hide"></section>
   <section id="v-util" class="view slide hide"></section>
+  <section id="v-cetak" class="view slide hide"></section>
 </main>
 
 <nav id="mnav" class="fixed bottom-0 inset-x-0 bg-white border-t z-30 md:hidden">
@@ -1041,7 +1057,7 @@ const TABS=[['dashboard','Dashboard','▦'],['inbound','Inbound','⇣'],['stok',
 const GROUPS={
   inbound:[['inbound','PO / Terima'],['putaway','Putaway']],
   stok:[['inventaris','Inventaris'],['invctl','Kontrol'],['damage','Karantina & Damage']],
-  lainnya:[['riwayat','Riwayat'],['master','Master'],['util','Utilitas']]
+  lainnya:[['cetak','🖨 Cetak'],['riwayat','Riwayat'],['master','Master'],['util','Utilitas']]
 };
 const lastSub={};
 const groupOf=x=>TABS.some(a=>a[0]===x)?x:(Object.keys(GROUPS).find(g=>GROUPS[g].some(a=>a[0]===x))||x);
@@ -1053,7 +1069,7 @@ function tabsSet(scope,cur){document.querySelectorAll(scope+' .stb').forEach(b=>
 const MENU=[
   ['Akun','text-slate-500',[['🔑','Ganti PIN','changePin()',''],['🚪','Keluar','logout()','']]],
   ['Data','text-slate-500',[['📍','Daftar Alamat Bin','openBinList()','binlist'],['🖼️','Evidence Center','openEvidenceCenter()',''],['⚙️','Pengaturan Foto Bukti','evidenceSettings()',''],['⚙','Master Data',"go('master')",'master'],['📥','Backup JSON','downloadJSON()','backup'],['⏰','Jadwal Backup','backupSettings()','backup'],['💾','Status Penyimpanan','showStorageStatus()','backup'],['📤','Pulihkan JSON',"$('fileInput').click()",'backup'],['💾','Unduh File HTML','downloadHTML()','htmlcode'],['📋','Salin HTML Modul Ini',"copyHTML('modul')",'htmlcode'],['📄','Salin Seluruh HTML',"copyHTML('all')",'htmlcode']]],
-  ['Laporan','text-slate-500',[['📊','Ekspor .XLS','exportXLS()','exportxls'],['💬','Rekap via WhatsApp','reportWA()','reportwa'],['🔎','Lacak Lot / Recall','traceOpen()',''],['🔄','Sinkron Google Sheets','syncSetup()','sync']]],
+  ['Laporan','text-slate-500',[['📊','Ekspor .XLS','exportXLS()','exportxls'],['💬','Rekap via WhatsApp','reportWA()','reportwa'],['🖨️','Pusat Cetak / Print',"go('cetak')",''],['🔎','Lacak Lot / Recall','traceOpen()',''],['🔄','Sinkron Google Sheets','syncSetup()','sync']]],
   ['Danger Zone','text-rose-600',[['⚠','Reset Data Transaksi','resetDataKeepMaster()','reset']]]
 ];
 const menuHtml=drop=>(CUR?`<div class="px-3 py-2 text-[11px] font-bold bg-slate-50 border-b border-slate-100">👤 ${escH(CUR.name)} <span class="text-slate-500 font-semibold">• ${escH(CUR.role)}</span></div>`:'')+MENU.map(([g,c,it])=>{const f=it.filter(x=>!x[3]||modOk(x[3]));return f.length?`<div class="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider ${c} bg-slate-50 border-b border-slate-100">${g}</div>${f.map(([ic,l,a])=>`<button onclick="${a}${drop?';toggleMenu()':''}" class="w-full text-left px-4 py-2.5 text-xs font-bold ${c==='text-rose-600'?'text-rose-600':'text-slate-700'} hover:bg-slate-50 border-b border-slate-100 flex items-center gap-2"><span class="text-base">${ic}</span> ${l}</button>`).join('')}`:''}).join('');
@@ -1065,7 +1081,7 @@ function buildNav(){
   $('mnav').firstElementChild.innerHTML=visTabs().map(([k,l,ic])=>`<button onclick="goG('${k}')" data-m="${k}" class="mt flex flex-col items-center py-1 text-slate-500" style="flex:1;min-width:0"><span class="text-base leading-none">${ic}</span><span class="text-[8px] font-bold mt-0.5 truncate w-full text-center">${l.split(' ')[0]}</span></button>`).join('');
 }
 function go(tab){
-  if(CUR&&!modOk(tab)){toast('Akses ditolak — modul ini tidak diizinkan untuk akun Anda','err');return}
+  if(CUR&&tab!=='cetak'&&!modOk(tab)){toast('Akses ditolak — modul ini tidak diizinkan untuk akun Anda','err');return}
   currentTab=tab;const g=groupOf(tab);if(GROUPS[g])lastSub[g]=tab;
   document.querySelectorAll('.view').forEach(s=>s.classList.add('hide'));
   const v=$('v-'+tab); if(v){v.classList.remove('hide');v.classList.remove('slide');void v.offsetHeight;v.classList.add('slide')}
@@ -1074,7 +1090,7 @@ function go(tab){
   document.querySelectorAll('.nt').forEach(b=>{const a=b.dataset.t===g;b.classList.toggle('bg-blue-600',a);b.classList.toggle('text-white',a);b.classList.toggle('text-slate-300',!a)});
   document.querySelectorAll('.mt').forEach(b=>{const a=b.dataset.m===g;b.classList.toggle('text-blue-600',a);b.classList.toggle('text-slate-500',!a)});
   window.scrollTo({top:0,behavior:'smooth'});
-  const r={dashboard:renderDash,inbound:renderInb,putaway:renderPut,inventaris:renderInv,invctl:renderIC,damage:renderDmg,outbound:renderOut,riwayat:renderLog,master:renderMaster,util:renderUtil};
+  const r={dashboard:renderDash,inbound:renderInb,putaway:renderPut,inventaris:renderInv,invctl:renderIC,damage:renderDmg,outbound:renderOut,riwayat:renderLog,master:renderMaster,util:renderUtil,cetak:renderPrint};
   if(r[tab]) r[tab]();
 }
 function setupSwipe(){
@@ -1229,8 +1245,8 @@ function renderDash(){
     </div>`;
   renderQuickActions();
 }
-const QUICK_ACTIONS={putaway:{label:'↓ Putaway',color:'emerald',run:()=>go('putaway')},outbound:{label:'↑ Outbound',color:'blue',run:()=>go('outbound')},damage:{label:'🚨 Karantina/Dmg',color:'rose',run:()=>goDmg('QRT')},csv:{label:'⬇ Export Snapshot CSV',color:'slate',run:()=>exportInventoryCSV()},slow:{label:'📊 Slow-moving 90 hari',color:'amber',run:()=>showSlowMovingReport(90)},replen:{label:'📦 Replenishment',color:'orange',run:()=>showReplenishmentReport()},supplier:{label:'🚚 Supplier Restock',color:'cyan',run:()=>showSupplierRestockTracker()},kpi:{label:'📈 Warehouse KPI',color:'indigo',run:()=>showWarehouseKPI()},alerts:{label:'🚨 Operational Alerts',color:'rose',run:()=>showOperationalAlerts()},master:{label:'⚙ Master',color:'slate',run:()=>go('master')},trace:{label:'🔎 Lacak Lot',color:'indigo',run:()=>traceOpen()}};
-const QUICK_DEFAULT=['putaway','outbound','damage','csv','slow','replen','supplier','kpi','alerts'];
+const QUICK_ACTIONS={putaway:{label:'↓ Putaway',color:'emerald',run:()=>go('putaway')},outbound:{label:'↑ Outbound',color:'blue',run:()=>go('outbound')},damage:{label:'🚨 Karantina/Dmg',color:'rose',run:()=>goDmg('QRT')},csv:{label:'⬇ Export Snapshot CSV',color:'slate',run:()=>exportInventoryCSV()},slow:{label:'📊 Slow-moving 90 hari',color:'amber',run:()=>showSlowMovingReport(90)},replen:{label:'📦 Replenishment',color:'orange',run:()=>showReplenishmentReport()},supplier:{label:'🚚 Supplier Restock',color:'cyan',run:()=>showSupplierRestockTracker()},kpi:{label:'📈 Warehouse KPI',color:'indigo',run:()=>showWarehouseKPI()},alerts:{label:'🚨 Operational Alerts',color:'rose',run:()=>showOperationalAlerts()},master:{label:'⚙ Master',color:'slate',run:()=>go('master')},cetak:{label:'🖨 Cetak / Print',color:'slate',run:()=>go('cetak')},trace:{label:'🔎 Lacak Lot',color:'indigo',run:()=>traceOpen()}};
+const QUICK_DEFAULT=['putaway','outbound','damage','cetak','csv','slow','replen','supplier','kpi','alerts'];
 function getQuickActionIds(){try{const a=JSON.parse(localStorage.getItem('flux_quick_actions'));return Array.isArray(a)?a.filter(x=>QUICK_ACTIONS[x]&&(x!=='master'||can(4))).slice(0,16):QUICK_DEFAULT}catch(e){return QUICK_DEFAULT}}
 function renderQuickActions(){const el=$('quickActionGrid');if(!el)return;const ids=getQuickActionIds();el.innerHTML=ids.map(id=>{const a=QUICK_ACTIONS[id];return `<button onclick="runQuickAction('${id}')" class="py-3 rounded-xl bg-${a.color}-600 text-white font-bold text-xs">${a.label}</button>`}).join('')||'<div class="text-xs text-slate-500 col-span-2">Belum ada pintasan. Klik Custom untuk menambah.</div>';}
 function runQuickAction(id){const a=QUICK_ACTIONS[id];if(a&&(id!=='master'||can(4)))a.run()}
@@ -4117,7 +4133,7 @@ GUARD.forEach(([key,names])=>names.forEach(nm=>{
    berikutnya tidak menimpa perubahan tab lain. Perangkat berbeda tetap perlu Sinkron Google Sheets. */
 let _xtT=null,_viewStale=false;
 function xtabRender(){
-  const r={dashboard:renderDash,inbound:renderInb,putaway:renderPut,inventaris:renderInv,invctl:renderIC,damage:renderDmg,outbound:renderOut,riwayat:renderLog,master:renderMaster,util:renderUtil};
+  const r={dashboard:renderDash,inbound:renderInb,putaway:renderPut,inventaris:renderInv,invctl:renderIC,damage:renderDmg,outbound:renderOut,riwayat:renderLog,master:renderMaster,util:renderUtil,cetak:renderPrint};
   if(CUR&&r[currentTab])r[currentTab]();
 }
 // Banyak tombol memakai indeks array (mis. DB.sos[si]). Jika data berubah dari tab lain saat tampilan tidak bisa dirender ulang,
@@ -4257,6 +4273,233 @@ function bkSaveSettings(){
   if(bkSave(c)){toast('Jadwal backup disimpan','ok');closeModal()}else toast('Gagal menyimpan jadwal','err');
 }
 setInterval(()=>{try{if(CUR&&$('modal').classList.contains('hide'))backupCheck()}catch(_){}},1800000);
+
+
+/* ===== MODUL PRINT / CETAK TERPADU ===== */
+let prTab='bin', prFilter='ALL', prDocId='';
+
+// Barcode Code128B SVG generator (tanpa library eksternal, bisa discan kamera)
+const _C128=["11011001100","11001101100","11001100110","10010011000","10010001100","10001001100","10011001000","10011000100","10001100100","11001001000","11001000100","11000100100","10110011100","10011011100","10011001110","10111001100","10011101100","10011100110","11001110010","11001011100","11001001110","11011100100","11001110100","11101101110","11101001100","11100101100","11100100110","11101100100","11100110100","11100110010","11011011000","11011000110","11000110110","10100011000","10001011000","10001000110","10110001000","10001101000","10001100010","11010001000","11000101000","11000100010","10110111000","10110001110","10001101110","10111011000","10111000110","10001110110","11101110110","11010001110","11000101110","11011101000","11011100010","11011101110","11101011000","11101000110","11100010110","11101101000","11101100010","11100011010","11101111010","11001000010","11110001010","10100110000","10100001100","10010110000","10010000110","10000101100","10000100110","10110010000","10110000100","10011010000","10011000010","10000110100","10000110010","11000010010","11001010000","11110111010","11000010100","10001111010","10100111100","10010111100","10010011110","10111100100","10011110100","10011110010","11110100100","11110010100","11110010010","11011011110","11011110110","11110110110","10101111000","10100011110","10001011110","10111101000","10111100010","11110101000","11110100010","10111011110","10111101110","11101011110","11110101110","11010000100","11010010000","11010011100","1100011101011"];
+function svgBarcode(text,h=38){
+  const s=String(text||'').trim();if(!s)return '';
+  const codes=[104];let sum=104;
+  for(let i=0;i<s.length;i++){
+    const c=s.charCodeAt(i)-32;if(c<0||c>94)continue;
+    codes.push(c);sum+=c*(i+1);
+  }
+  codes.push(sum%103);codes.push(106);
+  const bits=codes.map(c=>_C128[c]).join('');
+  let x=4,rects='';
+  for(let i=0;i<bits.length;i++){
+    if(bits[i]==='1'){let w=1;while(bits[i+1]==='1'){w++;i++;}rects+=`<rect x="${x}" y="0" width="${w}" height="${h}" fill="#000"/>`;x+=w;}
+    else x++;
+  }
+  return `<svg viewBox="0 0 ${x+4} ${h}" style="width:100%;max-width:220px;height:${h}px;background:#fff;padding:2px">${rects}</svg>`;
+}
+
+function renderPrint(){
+  const tabs=[
+    ['bin','Label Bin'],['pallet','Label Pallet'],['sku','Label SKU'],
+    ['po','PO / GRN'],['so','SO / Surat Jalan'],['opname','Form Opname'],['stok','Laporan Stok']
+  ];
+  $('v-cetak').innerHTML=`
+    <div class="no-print space-y-2">
+      <div class="bg-white rounded-2xl border p-3 flex flex-wrap justify-between items-center gap-2">
+        <div>
+          <h2 class="font-bold text-sm">🖨 Pusat Cetak & Dokumen</h2>
+          <p class="text-[11px] text-slate-500">Cetak label barcode, surat jalan, form opname, atau simpan PDF</p>
+        </div>
+        <div class="flex gap-1.5">
+          <button onclick="doPrintNow()" class="px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-bold">🖨 Cetak / PDF</button>
+          <button onclick="openPrintTab()" class="px-3 py-2 rounded-lg bg-slate-800 text-white text-xs font-bold">↗ Tab Baru</button>
+        </div>
+      </div>
+      ${tabsHtml(k=>`prTab='${k}';prFilter='ALL';prDocId='';renderPrint()`,tabs,prTab)}
+      <div id="prControls" class="bg-white rounded-2xl border p-3"></div>
+    </div>
+    <div id="printSheet" class="mt-3 bg-white rounded-2xl border p-4 text-slate-900" style="display:block"></div>
+  `;
+  renderPrintBody();
+}
+
+function doPrintNow(){
+  try{ window.print(); }catch(e){ openPrintTab(); }
+}
+
+function openPrintTab(){
+  const el=$('printSheet');if(!el)return;
+  const w=window.open('','_blank');
+  if(!w){toast('Pop-up diblokir browser. Gunakan tombol Cetak / PDF.','warn');return}
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cetak FluxWMS</title><style>body{font-family:Inter,system-ui,sans-serif;margin:12px;color:#000;font-size:12px}table{width:100%;border-collapse:collapse;margin-top:8px}th,td{border:1px solid #334155;padding:5px 7px;text-align:left;font-size:11px}th{background:#f1f5f9}.grid-lbl{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}.pr-card{border:1.5px solid #0f172a;border-radius:8px;padding:10px;text-align:center;break-inside:avoid}.mono{font-family:monospace;font-weight:700}@media print{.no-p{display:none}}</style></head><body><div class="no-p" style="margin-bottom:10px"><button onclick="window.print()" style="padding:8px 16px;font-weight:700">🖨 Cetak Sekarang</button></div>${el.innerHTML}</body></html>`);
+  w.document.close();
+}
+
+function renderPrintBody(){
+  const ctrl=$('prControls'), sheet=$('printSheet');
+  if(!ctrl||!sheet)return;
+  const nowStr=new Date().toLocaleString('id-ID');
+
+  if(prTab==='bin'){
+    const zones=['ALL',...new Set((DB.bins||[]).map(b=>b.zone))];
+    ctrl.innerHTML=`<div class="flex flex-wrap gap-1.5 items-center"><span class="text-xs font-bold">Zona:</span>${zones.map(z=>`<button onclick="prFilter='${z}';renderPrintBody()" class="px-2.5 py-1 rounded-lg text-xs font-bold ${prFilter===z?'bg-blue-600 text-white':'bg-slate-100 text-slate-700'}">${z==='ALL'?'Semua':z}</button>`).join('')}</div>`;
+    const list=(DB.bins||[]).filter(b=>prFilter==='ALL'||b.zone===prFilter).sort((a,b)=>a.id.localeCompare(b.id));
+    sheet.innerHTML=`<div class="text-xs font-bold mb-2">Label Barcode Bin (${list.length} bin) • ${nowStr}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">
+        ${list.map(b=>`<div class="pr-card border-2 border-slate-800 rounded-xl p-2.5 text-center">
+          <div class="text-[10px] font-bold uppercase text-slate-500">ZONA ${escH(b.zone)} • ${b.position==='FRONT'?'DEPAN (-A)':b.position==='BACK'?'BELAKANG (-B)':escH(b.binType)}</div>
+          <div class="mono text-sm font-extrabold my-1">${escH(b.id)}</div>
+          ${svgBarcode(b.id,36)}
+          <div class="text-[9px] text-slate-500 mt-1">Max ${fmt(b.maxQty)} • ${fmt(b.maxW)} kg</div>
+        </div>`).join('')}
+      </div>`;
+  }
+  else if(prTab==='pallet'){
+    const list=(DB.pallets||[]);
+    ctrl.innerHTML=`<div class="flex gap-2 items-center text-xs"><span class="font-bold">Filter:</span>
+      <button onclick="prFilter='ALL';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='ALL'?'bg-blue-600 text-white':'bg-slate-100'}">Semua (${list.length})</button>
+      <button onclick="prFilter='Occupied';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='Occupied'?'bg-blue-600 text-white':'bg-slate-100'}">Terisi</button>
+      <button onclick="prFilter='Available';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='Available'?'bg-blue-600 text-white':'bg-slate-100'}">Kosong</button>
+    </div>`;
+    const filtered=list.filter(p=>prFilter==='ALL'||(p.status||'Available')===prFilter);
+    sheet.innerHTML=filtered.length?`<div class="text-xs font-bold mb-2">Label Barcode Pallet (${filtered.length}) • ${nowStr}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">
+        ${filtered.map(p=>`<div class="pr-card border-2 border-slate-800 rounded-xl p-2.5 text-center">
+          <div class="text-[10px] font-bold uppercase text-slate-500">BALIAN PALLET ID</div>
+          <div class="mono text-base font-extrabold my-1">${escH(p.id)}</div>
+          ${svgBarcode(p.id,40)}
+          <div class="text-[10px] mt-1 font-semibold">${p.sku?`${escH(p.sku)} • ${fmt(p.qty)} ${escH(p.unit||'')}`:'Kosong / Available'}</div>
+          ${p.bin?`<div class="text-[9px] mono text-slate-500">Bin: ${escH(p.bin)}</div>`:''}
+        </div>`).join('')}
+      </div>`:'<div class="text-xs text-slate-500 p-4 text-center">Belum ada Master Pallet. Buat dulu di Master → Master Pallet.</div>';
+  }
+  else if(prTab==='sku'){
+    const entries=Object.entries(CAT||{});
+    ctrl.innerHTML=`<div class="flex gap-2 items-center text-xs"><span class="font-bold">Tipe:</span>
+      <button onclick="prFilter='ALL';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='ALL'?'bg-blue-600 text-white':'bg-slate-100'}">Semua (${entries.length})</button>
+      <button onclick="prFilter='ISI';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='ISI'?'bg-blue-600 text-white':'bg-slate-100'}">Barang Isi</button>
+      <button onclick="prFilter='DEP';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='DEP'?'bg-blue-600 text-white':'bg-slate-100'}">Deposit</button>
+    </div>`;
+    const list=entries.filter(([_,p])=>prFilter==='ALL'||p.type===prFilter);
+    sheet.innerHTML=`<div class="text-xs font-bold mb-2">Label Barcode Master SKU (${list.length}) • ${nowStr}</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px">
+        ${list.map(([code,p])=>`<div class="pr-card border-2 border-slate-800 rounded-xl p-2.5 text-center">
+          <div class="text-[10px] font-bold text-slate-500">${escH(p.type)} • ZONA ${escH(p.zone)}</div>
+          <div class="mono text-sm font-extrabold">${escH(code)}</div>
+          <div class="text-[11px] font-bold my-0.5">${escH(p.n)}</div>
+          ${svgBarcode(code,36)}
+          <div class="text-[9px] text-slate-500 mt-1">Unit: ${escH(p.unit)} • ${p.kg} kg</div>
+        </div>`).join('')}
+      </div>`;
+  }
+  else if(prTab==='po'){
+    const docs=[...(DB.grns||[]).map(g=>({k:'GRN',id:g.no,lbl:`GRN ${g.no} (${g.supplier})`,d:g})),...(DB.pos||[]).map(p=>({k:'PO',id:p.no,lbl:`PO ${p.no} (${p.supplier})`,d:p}))];
+    if(!prDocId&&docs.length)prDocId=docs[0].id;
+    ctrl.innerHTML=docs.length?`<div class="text-xs font-bold mb-1">Pilih Dokumen PO / GRN:</div>
+      <div class="flex flex-wrap gap-1.5">${docs.slice(0,20).map(x=>`<button onclick="prDocId='${esc(x.id)}';renderPrintBody()" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${prDocId===x.id?'bg-blue-600 text-white border-blue-600':'bg-slate-50 text-slate-700'}">${escH(x.lbl)}</button>`).join('')}</div>`:'<div class="text-xs text-slate-500">Belum ada PO atau GRN.</div>';
+    const sel=docs.find(x=>x.id===prDocId);
+    if(!sel){sheet.innerHTML='<div class="text-xs text-slate-500 p-4 text-center">Pilih dokumen untuk dicetak.</div>';return}
+    if(sel.k==='GRN'){
+      const g=sel.d;
+      sheet.innerHTML=`<div class="flex justify-between items-start border-b-2 border-slate-800 pb-2 mb-3">
+        <div><div class="text-base font-extrabold">BUKTI PENERIMAAN BARANG (GRN)</div><div class="text-xs">BALIAN Warehouse • Double-Deep WMS</div></div>
+        <div class="text-right"><div class="mono text-sm font-extrabold">${escH(g.no)}</div>${svgBarcode(g.no,28)}</div>
+      </div>
+      <div class="grid grid-cols-2 gap-2 text-xs mb-3">
+        <div><b>Supplier:</b> ${escH(g.supplier)}<br><b>No. PO:</b> ${escH(g.po||'-')}</div>
+        <div><b>No. SJ:</b> ${escH(g.sj||'-')}<br><b>Tanggal:</b> ${new Date(g.ts).toLocaleString('id-ID')}</div>
+      </div>
+      <table class="pr-tbl w-full border-collapse text-xs">
+        <thead><tr class="bg-slate-100"><th>SKU</th><th>Nama Barang</th><th>Batch / Exp</th><th>Baik</th><th>Rusak</th><th>Hold</th></tr></thead>
+        <tbody>${(g.lines||[]).map(l=>`<tr><td class="mono font-bold">${escH(l.sku)}</td><td>${escH((CAT[l.sku]||{}).n||'')}</td><td class="mono">${escH(l.batch||'-')}<br>${escH(l.expiry||'')}</td><td class="font-bold">${fmt(l.good)}</td><td>${fmt(l.damage)}</td><td>${fmt(l.hold)}</td></tr>`).join('')}</tbody>
+      </table>
+      <div class="grid grid-cols-3 gap-4 mt-8 text-center text-xs">
+        <div>Diterima Oleh,<br><br><br><b>(${escH(g.by||'................')})</b></div>
+        <div>QC / Pemeriksa,<br><br><br><b>(................)</b></div>
+        <div>Supir / Pengirim,<br><br><br><b>(................)</b></div>
+      </div>`;
+    } else {
+      const p=sel.d;
+      sheet.innerHTML=`<div class="flex justify-between items-start border-b-2 border-slate-800 pb-2 mb-3">
+        <div><div class="text-base font-extrabold">PURCHASE ORDER (PO)</div><div class="text-xs">BALIAN Warehouse</div></div>
+        <div class="text-right"><div class="mono text-sm font-extrabold">${escH(p.no)}</div>${svgBarcode(p.no,28)}</div>
+      </div>
+      <div class="text-xs mb-3"><b>Supplier:</b> ${escH(p.supplier)} • <b>ETA:</b> ${escH(p.eta||'-')} • <b>Status:</b> ${escH(p.status)}</div>
+      <table class="pr-tbl w-full border-collapse text-xs">
+        <thead><tr class="bg-slate-100"><th>SKU</th><th>Nama Barang</th><th>Order</th><th>Diterima</th><th>Unit</th></tr></thead>
+        <tbody>${(p.lines||[]).map(l=>`<tr><td class="mono font-bold">${escH(l.sku)}</td><td>${escH((CAT[l.sku]||{}).n||'')}</td><td>${fmt(l.qty)}</td><td>${fmt(l.received)}</td><td>${escH(inbU(l.sku))}</td></tr>`).join('')}</tbody>
+      </table>`;
+    }
+  }
+  else if(prTab==='so'){
+    const sos=(DB.sos||[]);
+    if(!prDocId&&sos.length)prDocId=sos[0].no;
+    ctrl.innerHTML=sos.length?`<div class="text-xs font-bold mb-1">Pilih Sales Order / Picking / Surat Jalan:</div>
+      <div class="flex flex-wrap gap-1.5">${sos.slice(0,20).map(s=>`<button onclick="prDocId='${esc(s.no)}';renderPrintBody()" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border ${prDocId===s.no?'bg-blue-600 text-white border-blue-600':'bg-slate-50 text-slate-700'}">${escH(s.no)} (${escH(s.status)})</button>`).join('')}</div>`:'<div class="text-xs text-slate-500">Belum ada Sales Order.</div>';
+    const so=sos.find(x=>x.no===prDocId);
+    if(!so){sheet.innerHTML='<div class="text-xs text-slate-500 p-4 text-center">Pilih SO untuk dicetak.</div>';return}
+    const pick=(DB.picks||[]).find(t=>t.soNo===so.no&&t.status!=='CANCELLED');
+    const ship=(DB.ships||[]).find(s=>s.soNo===so.no);
+    const pr=CAT[so.sku]||{};
+    sheet.innerHTML=`<div class="flex justify-between items-start border-b-2 border-slate-800 pb-2 mb-3">
+      <div><div class="text-base font-extrabold">${ship?'SURAT JALAN / PENGIRIMAN':'PICKING LIST & SALES ORDER'}</div><div class="text-xs">BALIAN Warehouse • Double-Deep WMS</div></div>
+      <div class="text-right"><div class="mono text-sm font-extrabold">${escH(so.no)}</div>${svgBarcode(so.no,28)}</div>
+    </div>
+    <div class="grid grid-cols-2 gap-2 text-xs mb-3">
+      <div><b>Customer:</b> ${escH(so.cust)} (${escH(so.chan)})<br><b>Status:</b> ${escH(so.status)}</div>
+      <div><b>Tanggal:</b> ${new Date(so.ts).toLocaleString('id-ID')}${ship?`<br><b>Kurir/AWB:</b> ${escH(ship.carrier)} / ${escH(ship.awb)}<br><b>Driver/Plat:</b> ${escH(ship.driver||'-')} (${escH(ship.plate||'-')})`:''}</div>
+    </div>
+    <table class="pr-tbl w-full border-collapse text-xs mb-3">
+      <thead><tr class="bg-slate-100"><th>SKU</th><th>Nama Barang</th><th>Qty Order</th><th>Picked</th><th>Unit</th></tr></thead>
+      <tbody><tr><td class="mono font-bold">${escH(so.sku)}</td><td>${escH(pr.n||'')}</td><td>${fmt(so.qty)}</td><td>${fmt(so.pickedQty!=null?so.pickedQty:so.qty)}</td><td>${escH(pr.unit||'')}</td></tr></tbody>
+    </table>
+    ${pick?`<div class="text-xs font-bold mb-1">Detail Lokasi Ambil (Picking ${escH(pick.id)}):</div>
+    <table class="pr-tbl w-full border-collapse text-xs">
+      <thead><tr class="bg-slate-100"><th>Seq</th><th>Bin Rak</th><th>Batch / Exp</th><th>Target</th><th>Diambil</th></tr></thead>
+      <tbody>${(pick.items||[]).map(i=>`<tr><td>${i.seq}</td><td class="mono font-bold">${escH(i.binId)}</td><td class="mono">${escH(i.batch||'-')} ${escH(i.expiry||'')}</td><td>${fmt(i.qty)}</td><td>${i.picked?fmt(i.picked):'_____'}</td></tr>`).join('')}</tbody>
+    </table>`:''}
+    <div class="grid grid-cols-3 gap-4 mt-8 text-center text-xs">
+      <div>Picker / Gudang,<br><br><br><b>(................)</b></div>
+      <div>Driver / Pengirim,<br><br><br><b>(${escH(ship&&ship.driver?ship.driver:'................')})</b></div>
+      <div>Penerima,<br><br><br><b>(................)</b></div>
+    </div>`;
+  }
+  else if(prTab==='opname'){
+    const zones=['ALL','CS1','CS2','DRY1'];
+    ctrl.innerHTML=`<div class="flex flex-wrap gap-1.5 items-center text-xs"><span class="font-bold">Zona Opname:</span>${zones.map(z=>`<button onclick="prFilter='${z}';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter===z?'bg-blue-600 text-white':'bg-slate-100'}">${z==='ALL'?'Semua':z}</button>`).join('')}</div>`;
+    const rows=[];
+    (DB.bins||[]).filter(b=>b.contents.length>0&&(prFilter==='ALL'||b.zone===prFilter)).sort((a,b)=>a.id.localeCompare(b.id)).forEach(b=>b.contents.forEach(c=>rows.push({b,c})));
+    sheet.innerHTML=`<div class="border-b-2 border-slate-800 pb-2 mb-3 flex justify-between">
+      <div><div class="text-base font-extrabold">LEMBAR HITUNG STOCK OPNAME</div><div class="text-xs">Zona: ${escH(prFilter)} • Dicetak: ${nowStr}</div></div>
+      <div class="text-xs text-right">Petugas: ______________<br>Tanggal: ______________</div>
+    </div>
+    <table class="pr-tbl w-full border-collapse text-xs">
+      <thead><tr class="bg-slate-100"><th>Bin</th><th>SKU</th><th>Nama Barang</th><th>Batch</th><th>Sistem</th><th>Fisik</th><th>Selisih</th></tr></thead>
+      <tbody>${rows.length?rows.map(({b,c})=>`<tr><td class="mono font-bold">${escH(b.id)}</td><td class="mono font-bold">${escH(c.sku)}</td><td>${escH((CAT[c.sku]||{}).n||'')}</td><td class="mono">${escH(c.batch||'-')}</td><td>${fmt(c.qty)} ${escH((CAT[c.sku]||{}).unit||'')}</td><td></td><td></td></tr>`).join(''):'<tr><td colspan="7" class="text-center">Tidak ada stok di zona ini</td></tr>'}</tbody>
+    </table>`;
+  }
+  else if(prTab==='stok'){
+    ctrl.innerHTML=`<div class="flex gap-2 items-center text-xs"><span class="font-bold">Jenis Laporan:</span>
+      <button onclick="prFilter='ALL';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='ALL'?'bg-blue-600 text-white':'bg-slate-100'}">Stok per Bin</button>
+      <button onclick="prFilter='SKU';renderPrintBody()" class="px-2.5 py-1 rounded-lg font-bold ${prFilter==='SKU'?'bg-blue-600 text-white':'bg-slate-100'}">Rekap per SKU</button>
+    </div>`;
+    if(prFilter==='SKU'){
+      const skus=Object.entries(CAT||{});
+      sheet.innerHTML=`<div class="border-b-2 border-slate-800 pb-2 mb-3"><div class="text-base font-extrabold">REKAP STOK GUDANG PER SKU</div><div class="text-xs">BALIAN Warehouse • ${nowStr}</div></div>
+      <table class="pr-tbl w-full border-collapse text-xs">
+        <thead><tr class="bg-slate-100"><th>SKU</th><th>Nama Barang</th><th>Tipe</th><th>Zona</th><th>Stok Tersedia</th><th>Total Semua Bin</th></tr></thead>
+        <tbody>${skus.map(([s,p])=>`<tr><td class="mono font-bold">${escH(s)}</td><td>${escH(p.n)}</td><td>${escH(p.type)}</td><td>${escH(p.zone)}</td><td class="font-bold">${fmt(totalOf(s))} ${escH(p.unit)}</td><td>${fmt(totalAll(s))} ${escH(p.unit)}</td></tr>`).join('')}</tbody>
+      </table>`;
+    } else {
+      const rows=[];
+      (DB.bins||[]).filter(b=>b.contents.length>0).sort((a,b)=>a.id.localeCompare(b.id)).forEach(b=>b.contents.forEach(c=>rows.push({b,c})));
+      sheet.innerHTML=`<div class="border-b-2 border-slate-800 pb-2 mb-3"><div class="text-base font-extrabold">LAPORAN STOK GUDANG PER BIN</div><div class="text-xs">BALIAN Warehouse • ${nowStr}</div></div>
+      <table class="pr-tbl w-full border-collapse text-xs">
+        <thead><tr class="bg-slate-100"><th>Bin</th><th>Tipe</th><th>SKU</th><th>Nama Barang</th><th>Batch / Exp</th><th>Qty</th></tr></thead>
+        <tbody>${rows.map(({b,c})=>`<tr><td class="mono font-bold">${escH(b.id)}</td><td>${escH(binLabel(b)||b.position)}</td><td class="mono font-bold">${escH(c.sku)}</td><td>${escH((CAT[c.sku]||{}).n||'')}</td><td class="mono">${escH(c.batch||'-')} ${escH(c.expiry||'')}</td><td class="font-bold">${fmt(c.qty)} ${escH((CAT[c.sku]||{}).unit||'')}</td></tr>`).join('')}</tbody>
+      </table>`;
+    }
+  }
+}
 
 /* ===== RUST + NEON POSTGRESQL STATE SYNC ===== */
 let _rustRev = 0;
