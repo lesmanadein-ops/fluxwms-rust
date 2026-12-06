@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Json},
     routing::{delete, get, post, put},
@@ -30,6 +30,18 @@ struct SaveStateReq {
     base_rev: i64,
     force: Option<bool>,
     db: Value,
+}
+
+#[derive(Deserialize)]
+struct MediaUploadReq {
+    data_url: String,
+}
+
+#[derive(Serialize)]
+struct MediaUploadRes {
+    ok: bool,
+    id: String,
+    url: String,
 }
 
 #[derive(Serialize, FromRow)]
@@ -175,6 +187,8 @@ async fn main() {
     let api = Router::new()
         .route("/health", get(health))
         .route("/state", get(get_wms_state).post(save_wms_state))
+        .route("/media", post(upload_media))
+        .route("/media/:id", get(get_media))
         .route("/login", post(login))
         .route("/skus", get(list_skus).post(upsert_sku))
         .route("/skus/:code", delete(delete_sku))
@@ -192,6 +206,7 @@ async fn main() {
     let app = Router::new()
         .nest("/api", api)
         .nest_service("/", ServeDir::new("static"))
+        .layer(DefaultBodyLimit::max(25 * 1024 * 1024))
         .layer(CorsLayer::permissive())
         .with_state(state);
 
@@ -210,6 +225,12 @@ async fn init_db(pool: &PgPool) {
             rev BIGINT NOT NULL DEFAULT 0,
             db_json TEXT NOT NULL,
             updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS wms_media (
+            id TEXT PRIMARY KEY,
+            mime TEXT NOT NULL,
+            data_base64 TEXT NOT NULL,
+            created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS users (
             id BIGSERIAL PRIMARY KEY,
@@ -331,6 +352,87 @@ async fn init_db(pool: &PgPool) {
     }
 }
 
+fn decode_base64(input: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(input.len() * 3 / 4);
+    let mut buf: u32 = 0;
+    let mut bits: u8 = 0;
+    for b in input.bytes() {
+        let val = match b {
+            b'A'..=b'Z' => b - b'A',
+            b'a'..=b'z' => b - b'a' + 26,
+            b'0'..=b'9' => b - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            b'=' | b'\n' | b'\r' | b' ' => continue,
+            _ => continue,
+        };
+        buf = (buf << 6) | (val as u32);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buf >> bits) & 0xff) as u8);
+        }
+    }
+    out
+}
+
+async fn upload_media(
+    State(state): State<AppState>,
+    Json(req): Json<MediaUploadReq>,
+) -> Result<Json<MediaUploadRes>, (StatusCode, Json<ApiMsg>)> {
+    let raw = req.data_url.trim();
+    let (mime, b64) = if let Some(rest) = raw.strip_prefix("data:") {
+        if let Some((head, body)) = rest.split_once(";base64,") {
+            (head.to_string(), body.to_string())
+        } else {
+            return Err((StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: "Format media tidak valid".to_string() })));
+        }
+    } else {
+        ("image/jpeg".to_string(), raw.to_string())
+    };
+    let id = format!("M-{}", Uuid::new_v4().simple());
+    let now = Utc::now().to_rfc3339();
+    sqlx::query("INSERT INTO wms_media (id, mime, data_base64, created_at) VALUES ($1, $2, $3, $4)")
+        .bind(&id)
+        .bind(&mime)
+        .bind(&b64)
+        .bind(&now)
+        .execute(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
+
+    Ok(Json(MediaUploadRes {
+        ok: true,
+        url: format!("/api/media/{}", id),
+        id,
+    }))
+}
+
+async fn get_media(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    let row: Option<(String, String)> =
+        sqlx::query_as("SELECT mime, data_base64 FROM wms_media WHERE id = $1")
+            .bind(&id)
+            .fetch_optional(&state.pool)
+            .await
+            .unwrap_or(None);
+
+    match row {
+        Some((mime, b64)) => {
+            let bytes = decode_base64(&b64);
+            let mut headers = HeaderMap::new();
+            if let Ok(v) = mime.parse() {
+                headers.insert(header::CONTENT_TYPE, v);
+            }
+            headers.insert(header::CACHE_CONTROL, "public, max-age=31536000".parse().unwrap());
+            (StatusCode::OK, headers, bytes).into_response()
+        }
+        None => (StatusCode::NOT_FOUND, "Media tidak ditemukan").into_response(),
+    }
+}
+
 async fn get_wms_state(State(state): State<AppState>) -> Json<StateRes> {
     let row: Option<(i64, String)> =
         sqlx::query_as("SELECT rev, db_json FROM wms_state WHERE id = 1")
@@ -396,15 +498,7 @@ async fn save_wms_state(
                 .bind(&now)
                 .execute(&mut *tx)
                 .await
-                .map_err(|e| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(ApiMsg {
-                            ok: false,
-                            message: e.to_string(),
-                        }),
-                    )
-                })?;
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
             1
         }
         Some((cur_rev,)) => {
@@ -424,15 +518,7 @@ async fn save_wms_state(
                 .bind(&now)
                 .execute(&mut *tx)
                 .await
-                .map_err(|e| {
-                    (
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        Json(ApiMsg {
-                            ok: false,
-                            message: e.to_string(),
-                        }),
-                    )
-                })?;
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
             next_rev
         }
     };
@@ -471,25 +557,11 @@ async fn login(
     .bind(payload.pin.trim())
     .fetch_optional(&state.pool)
     .await
-    .map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiMsg {
-                ok: false,
-                message: e.to_string(),
-            }),
-        )
-    })?;
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
     match user {
         Some(u) => Ok(Json(u)),
-        None => Err((
-            StatusCode::UNAUTHORIZED,
-            Json(ApiMsg {
-                ok: false,
-                message: "PIN tidak ditemukan".to_string(),
-            }),
-        )),
+        None => Err((StatusCode::UNAUTHORIZED, Json(ApiMsg { ok: false, message: "PIN tidak ditemukan".to_string() }))),
     }
 }
 
@@ -511,13 +583,7 @@ async fn upsert_sku(
     let name = req.name.trim().to_string();
     let unit = req.default_unit.trim().to_uppercase();
     if code.is_empty() || name.is_empty() || req.pallet_cap <= 0 {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(ApiMsg {
-                ok: false,
-                message: "Kode, nama SKU, dan kapasitas pallet (>0) wajib diisi".to_string(),
-            }),
-        ));
+        return Err((StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: "Kode, nama SKU, dan kapasitas pallet (>0) wajib diisi".to_string() })));
     }
     sqlx::query(
         "INSERT INTO skus (code, name, default_unit, pallet_cap) VALUES ($1, $2, $3, $4) \
@@ -531,10 +597,7 @@ async fn upsert_sku(
     .await
     .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
-    Ok(Json(ApiMsg {
-        ok: true,
-        message: format!("SKU {} berhasil disimpan", code),
-    }))
+    Ok(Json(ApiMsg { ok: true, message: format!("SKU {} berhasil disimpan", code) }))
 }
 
 async fn delete_sku(
@@ -565,13 +628,7 @@ async fn upsert_bin(
     let zone = req.zone.trim().to_uppercase();
     let depth = req.rack_depth.trim().to_uppercase();
     if code.is_empty() || zone.is_empty() || (depth != "A" && depth != "B") {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(ApiMsg {
-                ok: false,
-                message: "Kode bin, zona, dan posisi (A/B) wajib valid".to_string(),
-            }),
-        ));
+        return Err((StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: "Kode bin, zona, dan posisi (A/B) wajib valid".to_string() })));
     }
     sqlx::query(
         "INSERT INTO bins (code, zone, rack_depth) VALUES ($1, $2, $3) \
@@ -584,10 +641,7 @@ async fn upsert_bin(
     .await
     .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
-    Ok(Json(ApiMsg {
-        ok: true,
-        message: format!("Bin {} berhasil disimpan", code),
-    }))
+    Ok(Json(ApiMsg { ok: true, message: format!("Bin {} berhasil disimpan", code) }))
 }
 
 async fn delete_bin(
@@ -656,31 +710,13 @@ async fn create_batch_tx(
     Json(req): Json<BatchTxReq>,
 ) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
     if req.items.is_empty() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(ApiMsg {
-                ok: false,
-                message: "Item tidak boleh kosong".to_string(),
-            }),
-        ));
+        return Err((StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: "Item tidak boleh kosong".to_string() })));
     }
-    let tx_id = if req.tx_id.trim().is_empty() {
-        Uuid::new_v4().to_string()
-    } else {
-        req.tx_id.clone()
-    };
+    let tx_id = if req.tx_id.trim().is_empty() { Uuid::new_v4().to_string() } else { req.tx_id.clone() };
     let now = Utc::now().to_rfc3339();
     let note = req.note.unwrap_or_default();
 
-    let mut db_tx = state.pool.begin().await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiMsg {
-                ok: false,
-                message: e.to_string(),
-            }),
-        )
-    })?;
+    let mut db_tx = state.pool.begin().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
     let existing: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transactions WHERE tx_id = $1")
         .bind(&tx_id)
@@ -688,21 +724,12 @@ async fn create_batch_tx(
         .await
         .unwrap_or((0,));
     if existing.0 > 0 {
-        return Ok(Json(ApiMsg {
-            ok: true,
-            message: "Transaksi sudah pernah tercatat (idempoten)".to_string(),
-        }));
+        return Ok(Json(ApiMsg { ok: true, message: "Transaksi sudah pernah tercatat (idempoten)".to_string() }));
     }
 
     for item in &req.items {
         if item.qty <= 0 {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(ApiMsg {
-                    ok: false,
-                    message: "Qty harus lebih dari 0".to_string(),
-                }),
-            ));
+            return Err((StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: "Qty harus lebih dari 0".to_string() })));
         }
         let bin = item.bin_code.clone().unwrap_or_default();
 
@@ -715,11 +742,7 @@ async fn create_batch_tx(
                 DO UPDATE SET qty = rack_stock.qty + EXCLUDED.qty, updated_at = EXCLUDED.updated_at
                 "#,
             )
-            .bind(&bin)
-            .bind(&item.sku_code)
-            .bind(&item.unit)
-            .bind(item.qty)
-            .bind(&now)
+            .bind(&bin).bind(&item.sku_code).bind(&item.unit).bind(item.qty).bind(&now)
             .execute(&mut *db_tx)
             .await
             .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
@@ -727,33 +750,18 @@ async fn create_batch_tx(
             let current: Option<(i64,)> = sqlx::query_as(
                 "SELECT qty FROM rack_stock WHERE bin_code = $1 AND sku_code = $2 AND unit = $3",
             )
-            .bind(&bin)
-            .bind(&item.sku_code)
-            .bind(&item.unit)
+            .bind(&bin).bind(&item.sku_code).bind(&item.unit)
             .fetch_optional(&mut *db_tx)
             .await
             .unwrap_or(None);
 
             let avail = current.map(|c| c.0).unwrap_or(0);
             if avail < item.qty {
-                return Err((
-                    StatusCode::BAD_REQUEST,
-                    Json(ApiMsg {
-                        ok: false,
-                        message: format!(
-                            "Stok {} ({}) di {} tidak cukup (tersedia: {})",
-                            item.sku_code, item.unit, bin, avail
-                        ),
-                    }),
-                ));
+                return Err((StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: format!("Stok {} ({}) di {} tidak cukup (tersedia: {})", item.sku_code, item.unit, bin, avail) })));
             }
 
             sqlx::query("UPDATE rack_stock SET qty = qty - $1, updated_at = $2 WHERE bin_code = $3 AND sku_code = $4 AND unit = $5")
-                .bind(item.qty)
-                .bind(&now)
-                .bind(&bin)
-                .bind(&item.sku_code)
-                .bind(&item.unit)
+                .bind(item.qty).bind(&now).bind(&bin).bind(&item.sku_code).bind(&item.unit)
                 .execute(&mut *db_tx)
                 .await
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
@@ -767,10 +775,7 @@ async fn create_batch_tx(
                     DO UPDATE SET qty = kasir_stock.qty + EXCLUDED.qty, unit = EXCLUDED.unit, updated_at = EXCLUDED.updated_at
                     "#,
                 )
-                .bind(&item.sku_code)
-                .bind(&item.unit)
-                .bind(item.qty)
-                .bind(&now)
+                .bind(&item.sku_code).bind(&item.unit).bind(item.qty).bind(&now)
                 .execute(&mut *db_tx)
                 .await
                 .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
@@ -780,35 +785,15 @@ async fn create_batch_tx(
         sqlx::query(
             "INSERT INTO transactions (tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
-        .bind(&tx_id)
-        .bind(&req.tx_type)
-        .bind(&req.ref_doc)
-        .bind(&item.sku_code)
-        .bind(&bin)
-        .bind(&item.unit)
-        .bind(item.qty)
-        .bind(&req.user_name)
-        .bind(&note)
-        .bind(&now)
+        .bind(&tx_id).bind(&req.tx_type).bind(&req.ref_doc).bind(&item.sku_code).bind(&bin).bind(&item.unit).bind(item.qty).bind(&req.user_name).bind(&note).bind(&now)
         .execute(&mut *db_tx)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
     }
 
-    db_tx.commit().await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiMsg {
-                ok: false,
-                message: e.to_string(),
-            }),
-        )
-    })?;
+    db_tx.commit().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
-    Ok(Json(ApiMsg {
-        ok: true,
-        message: format!("{} item transaksi berhasil disimpan", req.items.len()),
-    }))
+    Ok(Json(ApiMsg { ok: true, message: format!("{} item transaksi berhasil disimpan", req.items.len()) }))
 }
 
 async fn create_kasir_sale(
@@ -816,31 +801,13 @@ async fn create_kasir_sale(
     Json(req): Json<KasirSaleReq>,
 ) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
     if req.items.is_empty() {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            Json(ApiMsg {
-                ok: false,
-                message: "Keranjang kasir kosong".to_string(),
-            }),
-        ));
+        return Err((StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: "Keranjang kasir kosong".to_string() })));
     }
-    let tx_id = if req.tx_id.trim().is_empty() {
-        Uuid::new_v4().to_string()
-    } else {
-        req.tx_id.clone()
-    };
+    let tx_id = if req.tx_id.trim().is_empty() { Uuid::new_v4().to_string() } else { req.tx_id.clone() };
     let now = Utc::now().to_rfc3339();
     let note = req.note.unwrap_or_default();
 
-    let mut db_tx = state.pool.begin().await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiMsg {
-                ok: false,
-                message: e.to_string(),
-            }),
-        )
-    })?;
+    let mut db_tx = state.pool.begin().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
     let existing: (i64,) = sqlx::query_as("SELECT COUNT(*) FROM transactions WHERE tx_id = $1")
         .bind(&tx_id)
@@ -848,38 +815,23 @@ async fn create_kasir_sale(
         .await
         .unwrap_or((0,));
     if existing.0 > 0 {
-        return Ok(Json(ApiMsg {
-            ok: true,
-            message: "Penjualan sudah tercatat".to_string(),
-        }));
+        return Ok(Json(ApiMsg { ok: true, message: "Penjualan sudah tercatat".to_string() }));
     }
 
     for item in &req.items {
-        let current: Option<(i64,)> =
-            sqlx::query_as("SELECT qty FROM kasir_stock WHERE sku_code = $1")
-                .bind(&item.sku_code)
-                .fetch_optional(&mut *db_tx)
-                .await
-                .unwrap_or(None);
+        let current: Option<(i64,)> = sqlx::query_as("SELECT qty FROM kasir_stock WHERE sku_code = $1")
+            .bind(&item.sku_code)
+            .fetch_optional(&mut *db_tx)
+            .await
+            .unwrap_or(None);
 
         let avail = current.map(|c| c.0).unwrap_or(0);
         if avail < item.qty {
-            return Err((
-                StatusCode::BAD_REQUEST,
-                Json(ApiMsg {
-                    ok: false,
-                    message: format!(
-                        "Stok Kasir {} tidak cukup (tersedia: {})",
-                        item.sku_code, avail
-                    ),
-                }),
-            ));
+            return Err((StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: format!("Stok Kasir {} tidak cukup (tersedia: {})", item.sku_code, avail) })));
         }
 
         sqlx::query("UPDATE kasir_stock SET qty = qty - $1, updated_at = $2 WHERE sku_code = $3")
-            .bind(item.qty)
-            .bind(&now)
-            .bind(&item.sku_code)
+            .bind(item.qty).bind(&now).bind(&item.sku_code)
             .execute(&mut *db_tx)
             .await
             .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
@@ -887,40 +839,22 @@ async fn create_kasir_sale(
         sqlx::query(
             "INSERT INTO transactions (tx_id, tx_type, ref_doc, sku_code, bin_code, unit, qty, user_name, note, created_at) VALUES ($1, 'KASIR_SALE', 'POS', $2, 'KASIR', $3, $4, $5, $6, $7)",
         )
-        .bind(&tx_id)
-        .bind(&item.sku_code)
-        .bind(&item.unit)
-        .bind(item.qty)
-        .bind(&req.user_name)
-        .bind(&note)
-        .bind(&now)
+        .bind(&tx_id).bind(&item.sku_code).bind(&item.unit).bind(item.qty).bind(&req.user_name).bind(&note).bind(&now)
         .execute(&mut *db_tx)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
     }
 
-    db_tx.commit().await.map_err(|e| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(ApiMsg {
-                ok: false,
-                message: e.to_string(),
-            }),
-        )
-    })?;
+    db_tx.commit().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
-    Ok(Json(ApiMsg {
-        ok: true,
-        message: "Penjualan Kasir berhasil".to_string(),
-    }))
+    Ok(Json(ApiMsg { ok: true, message: "Penjualan Kasir berhasil".to_string() }))
 }
 
 async fn list_users(State(state): State<AppState>) -> Json<Vec<User>> {
-    let rows =
-        sqlx::query_as::<_, User>("SELECT id, name, pin, role, permissions FROM users ORDER BY id")
-            .fetch_all(&state.pool)
-            .await
-            .unwrap_or_default();
+    let rows = sqlx::query_as::<_, User>("SELECT id, name, pin, role, permissions FROM users ORDER BY id")
+        .fetch_all(&state.pool)
+        .await
+        .unwrap_or_default();
     Json(rows)
 }
 
@@ -929,18 +863,12 @@ async fn create_user(
     Json(req): Json<UpsertUserReq>,
 ) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
     sqlx::query("INSERT INTO users (name, pin, role, permissions) VALUES ($1, $2, $3, $4)")
-        .bind(req.name.trim())
-        .bind(req.pin.trim())
-        .bind(req.role.trim().to_uppercase())
-        .bind(req.permissions.trim())
+        .bind(req.name.trim()).bind(req.pin.trim()).bind(req.role.trim().to_uppercase()).bind(req.permissions.trim())
         .execute(&state.pool)
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
-    Ok(Json(ApiMsg {
-        ok: true,
-        message: "User berhasil ditambahkan".to_string(),
-    }))
+    Ok(Json(ApiMsg { ok: true, message: "User berhasil ditambahkan".to_string() }))
 }
 
 async fn update_user(
@@ -949,19 +877,12 @@ async fn update_user(
     Json(req): Json<UpsertUserReq>,
 ) -> Result<Json<ApiMsg>, (StatusCode, Json<ApiMsg>)> {
     sqlx::query("UPDATE users SET name = $1, pin = $2, role = $3, permissions = $4 WHERE id = $5")
-        .bind(req.name.trim())
-        .bind(req.pin.trim())
-        .bind(req.role.trim().to_uppercase())
-        .bind(req.permissions.trim())
-        .bind(id)
+        .bind(req.name.trim()).bind(req.pin.trim()).bind(req.role.trim().to_uppercase()).bind(req.permissions.trim()).bind(id)
         .execute(&state.pool)
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
-    Ok(Json(ApiMsg {
-        ok: true,
-        message: "User berhasil diperbarui".to_string(),
-    }))
+    Ok(Json(ApiMsg { ok: true, message: "User berhasil diperbarui".to_string() }))
 }
 
 async fn delete_user(
@@ -974,10 +895,7 @@ async fn delete_user(
         .await
         .map_err(|e| (StatusCode::BAD_REQUEST, Json(ApiMsg { ok: false, message: e.to_string() })))?;
 
-    Ok(Json(ApiMsg {
-        ok: true,
-        message: "User dihapus".to_string(),
-    }))
+    Ok(Json(ApiMsg { ok: true, message: "User dihapus".to_string() }))
 }
 
 fn csv_escape(s: &str) -> String {
@@ -1007,23 +925,15 @@ async fn export_stock_csv(State(state): State<AppState>) -> impl IntoResponse {
     for r in rows {
         out.push_str(&format!(
             "{},{},{},{},{},{},{},{}\n",
-            csv_escape(&r.bin_code),
-            csv_escape(&r.zone),
-            csv_escape(&r.rack_depth),
-            csv_escape(&r.sku_code),
-            csv_escape(&r.sku_name),
-            csv_escape(&r.unit),
-            r.qty,
-            csv_escape(&r.updated_at)
+            csv_escape(&r.bin_code), csv_escape(&r.zone), csv_escape(&r.rack_depth),
+            csv_escape(&r.sku_code), csv_escape(&r.sku_name), csv_escape(&r.unit),
+            r.qty, csv_escape(&r.updated_at)
         ));
     }
 
     let mut headers = HeaderMap::new();
     headers.insert(header::CONTENT_TYPE, "text/csv; charset=utf-8".parse().unwrap());
-    headers.insert(
-        header::CONTENT_DISPOSITION,
-        "attachment; filename=\"stok-gudang.csv\"".parse().unwrap(),
-    );
+    headers.insert(header::CONTENT_DISPOSITION, "attachment; filename=\"stok-gudang.csv\"".parse().unwrap());
     (headers, out)
 }
 
@@ -1039,24 +949,14 @@ async fn export_transactions_csv(State(state): State<AppState>) -> impl IntoResp
     for r in rows {
         out.push_str(&format!(
             "{},{},{},{},{},{},{},{},{},{}\n",
-            csv_escape(&r.created_at),
-            csv_escape(&r.tx_type),
-            csv_escape(&r.ref_doc),
-            csv_escape(&r.sku_code),
-            csv_escape(&r.bin_code),
-            csv_escape(&r.unit),
-            r.qty,
-            csv_escape(&r.user_name),
-            csv_escape(&r.note),
-            csv_escape(&r.tx_id)
+            csv_escape(&r.created_at), csv_escape(&r.tx_type), csv_escape(&r.ref_doc),
+            csv_escape(&r.sku_code), csv_escape(&r.bin_code), csv_escape(&r.unit),
+            r.qty, csv_escape(&r.user_name), csv_escape(&r.note), csv_escape(&r.tx_id)
         ));
     }
 
     let mut headers = HeaderMap::new();
     headers.insert(header::CONTENT_TYPE, "text/csv; charset=utf-8".parse().unwrap());
-    headers.insert(
-        header::CONTENT_DISPOSITION,
-        "attachment; filename=\"riwayat-transaksi.csv\"".parse().unwrap(),
-    );
+    headers.insert(header::CONTENT_DISPOSITION, "attachment; filename=\"riwayat-transaksi.csv\"".parse().unwrap());
     (headers, out)
 }
